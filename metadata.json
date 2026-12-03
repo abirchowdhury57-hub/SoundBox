@@ -1,0 +1,6 @@
+{
+  "name": "Soundbox",
+  "description": "Strictly offline Samsung Music-inspired Android music player with hardened Media3 background playback, gesture-driven Mini and Full Player, local library tabs, Room playlists, and Phase 1 QA diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,479 @@
+﻿AC/DC MUSIC — MASTER PROJECT BACKUP
+Complete Project Recovery, Development History & Future Roadmap
+Backup Version: 1.0
+Last Updated: 23 November 2026
+Project Name: AC/DC Music
+Package Name: com.acdcmusic.player
+ Project Status: Working Android application, successfully built and installed
+Development Environment: AndroidIDE / Code on the Go
+Primary Language: Kotlin
+UI Framework: Jetpack Compose
+________________
+
+
+1. PROJECT IDENTITY
+AC/DC Music is a personal Android music player inspired by Samsung Music.
+The objective is to build a beautiful, professional, smooth, fully offline music player that plays locally stored music files.
+This is a personal-use project, not currently intended for Google Play Store distribution.
+The application should feel like a premium native Android music player.
+Core philosophy
+* Fully offline music playback.
+* No advertisements.
+* No tracking.
+* No user accounts.
+* No unnecessary internet connectivity.
+* Fast music scanning.
+* Smooth playback.
+* Professional album artwork presentation.
+* Reliable background playback.
+* Samsung Music-style expandable and collapsible player.
+* Consistent and polished user interface.
+IMPORTANT: The user explicitly wants the application to remain completely offline and ad-free. Do not reintroduce online Discover, streaming, downloading or internet-dependent functionality.
+2. DEVELOPMENT ENVIRONMENT
+Hardware and software
+Item
+	Current configuration
+	Development device
+	POCO X3
+	Android version
+	Android 12
+	Device architecture
+	ARM64 / aarch64
+	IDE
+	Code on the Go / AndroidIDE
+	Operating system
+	Android
+	Programming language
+	Kotlin
+	UI
+	Jetpack Compose
+	Build system
+	Gradle
+	Android Gradle Plugin
+	9.3.1
+	Kotlin
+	2.3.21
+	Media3
+	1.5.1
+	AAPT2
+	Android SDK Build Tools 36.0.0
+	Project location
+/storage/emulated/0/CodeOnTheGoProjects/AC/DC Music
+Package
+com.acdcmusic.player
+Main source directory
+app/src/main/java/com/acdcmusic/player/
+Important source files:
+* MainActivity.kt
+* AlbumArtwork.kt
+* MusicController.kt
+* MusicPlaybackService.kt
+* MusicScanner.kt
+* SamsungDrawer.kt
+Theme files:
+* ui/theme/Color.kt
+* ui/theme/Theme.kt
+* ui/theme/Type.kt
+3. CURRENT APPLICATION ARCHITECTURE
+The project uses Kotlin and Jetpack Compose for the user interface.
+Media3 1.5.1 is used for media playback.
+The main responsibilities are:
+MainActivity.kt
+* Main application interface.
+* Home screen.
+* Navigation and screen composition.
+* Player integration.
+MusicScanner.kt
+* Scans locally stored music.
+* Retrieves music metadata.
+* Provides music information to the application.
+MusicController.kt
+* Playback control.
+* Current track management.
+* Previous and next track operations.
+* Play and pause operations.
+MusicPlaybackService.kt
+* Background playback.
+* Media session integration.
+* Notification and lock-screen playback integration.
+AlbumArtwork.kt
+* Album artwork presentation.
+SamsungDrawer.kt
+* Navigation drawer interface.
+Do not replace the entire architecture without first inspecting the current implementation.
+4. FEATURES ALREADY IMPLEMENTED
+The following features have been implemented in the project.
+Home Screen
+* AC/DC MUSIC branding.
+* Search interface.
+* Personal music library section.
+* Explore Library button.
+* Recently Played section.
+* Recently Added section.
+* Music artwork thumbnails.
+* Favourite icons.
+* Bottom Mini Player.
+Music Library
+The existing implementation includes:
+* Songs.
+* Albums.
+* Artists.
+* Genres.
+* Folders.
+* Local music scanning.
+* Recently played tracks.
+* Favourite tracks.
+The latest installed application displayed 45 songs in the music library.
+Music Playback
+* Play.
+* Pause.
+* Previous.
+* Next.
+* Track information.
+* Album artwork.
+* Playback progress interface.
+* Background playback.
+Notification and Lock Screen
+Previously implemented and tested:
+* Media notification.
+* Previous.
+* Play/Pause.
+* Next.
+* Background playback.
+* Notification Next control confirmed working in an earlier test.
+These should be tested again on the current installed build.
+5. CRITICAL PLAYER INTERACTION REQUIREMENTS
+This is one of the most important parts of the entire project.
+The player should behave similarly to Samsung Music.
+There must be two player states.
+A. Mini Player
+The Mini Player appears at the bottom of the Home Screen and other relevant screens.
+It must contain:
+* Album artwork.
+* Song title.
+* Artist name.
+* Previous button.
+* Play/Pause button.
+* Next button.
+All three playback controls must work without opening the Full Player.
+Tapping the remaining Mini Player surface should expand the player.
+Swiping upward should also expand the player.
+B. Full Player
+The Full Player should provide:
+* Large album artwork.
+* Song title.
+* Artist name.
+* Favourite control.
+* Playback progress.
+* Current playback time.
+* Total duration.
+* Shuffle control.
+* Previous.
+* Play/Pause.
+* Next.
+* Repeat control.
+C. Gesture requirements
+These requirements are mandatory.
+Current state
+	User action
+	Expected result
+	Full Player
+	Swipe downward
+	Collapse to Mini Player
+	Mini Player
+	Swipe upward
+	Expand to Full Player
+	Mini Player
+	Tap main surface
+	Expand to Full Player
+	Mini Player
+	Tap Previous
+	Previous song
+	Mini Player
+	Tap Next
+	Next song
+	Mini Player
+	Tap Play/Pause
+	Toggle playback
+	Most important requirement:
+Playback must continue uninterrupted during all Mini Player and Full Player transitions.
+Do not stop, release, recreate or unnecessarily reinitialize the playback engine when changing player states.
+Do not break the working gestures while modifying the UI.
+6. CURRENT VISUAL DESIGN
+The latest installed Home Screen uses:
+* Dark background.
+* Dark charcoal cards.
+* Bright neon-lime accent colour.
+* White typography.
+* Rounded cards.
+* Album artwork thumbnails.
+* Minimal and modern layout.
+The Home Screen branding:
+AC/DC MUSIC
+YOUR MUSIC. YOUR WORLD.
+The visual direction should remain premium, clean and modern.
+The user wants a polished Samsung Music-inspired experience, not a basic music player interface.
+Avoid redesigning working screens without a clear reason.
+7. BUILD AND INSTALLATION HISTORY
+The application previously encountered an AndroidIDE ARM64 compatibility issue.
+Problem 1: AAPT2 architecture
+The original Maven AAPT2 binary was x86-64, while the development device uses ARM64.
+The SDK-provided AAPT2 binary was identified and successfully used.
+The working Gradle configuration uses:
+android.aapt2FromMavenOverride=/data/data/com.itsaky.androidide/files/home/android-sdk/build-tools/36.0.0/aapt2
+This override must be preserved unless a better verified solution is established.
+Problem 2: ADB executable
+The SDK originally contained zero-byte ADB files.
+The proper AndroidIDE ARM64 platform-tools archive was downloaded and extracted.
+Working replacement:
+$HOME/adb-repair/extracted/platform-tools/adb
+The repaired ADB executable was copied into:
+$ANDROID_HOME/platform-tools/adb
+ADB version:
+34.0.4-V13.0.1.0.SJGINXM
+Problem 3: Wireless debugging
+Wireless debugging was successfully configured.
+POCO X3:
+192.168.0.104
+Successful pairing command:
+adb pair 192.168.0.104:41227
+Successful connection command:
+adb connect 192.168.0.104:41887
+Pairing was successful.
+Problem 4: First successful build
+The following commands completed successfully:
+bash ./gradlew clean
+bash ./gradlew assembleDebug
+Build result:
+BUILD SUCCESSFUL
+Generated APK:
+app/build/outputs/apk/debug/app-debug.apk
+APK size at the time:
+Approximately 9.8 MB.
+Problem 5: Successful installation
+Command:
+bash ./gradlew installDebug
+Result:
+BUILD SUCCESSFUL
+Gradle reported:
+Installed on 2 devices.
+The two entries represented two ADB transports associated with the connected POCO X3, not confirmation of two separate physical phones.
+The installed application opened successfully.
+8. CURRENT PROJECT STATUS
+As of 23 November 2026:
+Build: Successful.
+Installation: Successful.
+Home Screen: Working.
+Music Library: Working.
+45 local songs: Detected.
+Album Artwork: Working.
+Mini Player: Working.
+Full Player: Working.
+Collapse gesture: Working.
+Expand gesture: Working.
+Previous / Next / Play / Pause: Working.
+Playback during player transitions: User confirmed everything works.
+The user has explicitly confirmed:
+"Everything works"
+This means the basic player interaction and UI testing has passed.
+However, complete long-duration stability and background reliability testing is still pending.
+9. GIT AND PROJECT BACKUP STATUS
+Git was initialized on the main branch.
+The repository currently has no initial commit.
+Temporary backup files and recovery snapshots were present in the project.
+A .gitignore file was updated to exclude:
+* Gradle build outputs.
+* APK and AAB files.
+* Local development metadata.
+* Backup folders.
+* *.backup
+* *.candidate
+* *.failed-*
+* *.before-*
+* Keystore files.
+* Release signing properties.
+* Temporary files.
+The following signing files exist locally:
+* release.keystore
+* release.properties
+These must never be uploaded publicly or included in a public Git repository.
+The project was successfully cleaned from staged Git entries using:
+git rm -r -f --cached .
+The working project files remained on disk.
+Current known status:
+* Git repository initialized.
+* No commits yet.
+* Main project files are untracked.
+* .gitignore exists.
+* Gradle build works.
+* gradlew executable permission was fixed.
+Next Git task
+Inspect the final .gitignore, verify that no temporary backup files or secrets are staged, and create a clean initial commit.
+Do not delete the existing recovery backups until the project has a verified independent backup.
+10. IMPORTANT RULES FOR FUTURE DEVELOPMENT
+These are mandatory instructions for any AI or developer continuing the project.
+1. Always preserve the working application.
+2. Never rewrite the entire MainActivity.kt unnecessarily.
+3. Never modify the playback engine just to change UI appearance.
+4. Never break Mini Player and Full Player gestures.
+5. Never interrupt playback during player transitions.
+6. Never introduce internet permission or network-dependent features.
+7. Never introduce advertisements or tracking.
+8. Preserve the package name.
+9. Preserve the existing application identity and local data.
+10. Preserve the signing key for future updates.
+11. Take a source backup before significant code changes.
+12. Build after each meaningful development stage.
+13. Test on the actual POCO X3.
+14. Do not claim a feature works without testing it.
+15. Prefer small, isolated and reversible code changes.
+16. Inspect existing code before proposing replacements.
+17. Do not change multiple unrelated systems in one patch.
+When modifying code, provide exact file paths and complete replacement code only when genuinely necessary.
+Prefer targeted edits that preserve working functionality.
+11. FUTURE DEVELOPMENT ROADMAP
+The following is the proposed development sequence. Items not yet verified should not be treated as completed.
+PHASE 1 — Stability and Background QA
+Priority: Critical.
+Test:
+* Lock screen playback for at least 5 minutes.
+* Playback while opening other applications.
+* Notification Previous/Next/Play/Pause.
+* Screen off and screen on transitions.
+* Device restart.
+* Rapid Previous/Next presses.
+* Repeated Play/Pause operations.
+* App backgrounding and returning.
+* Long-duration playback.
+* Unexpected playback interruption.
+* Crash and memory behaviour.
+Goal: Make playback reliable before introducing additional features.
+PHASE 2 — Music Library Improvements
+Potential improvements:
+* Search by song title.
+* Search by artist.
+* Search by album.
+* Search by folder.
+* Better sorting.
+* Better album grouping.
+* Better artist grouping.
+* Empty library states.
+* Metadata handling.
+* Artwork fallback.
+All library operations must work offline.
+PHASE 3 — Full Player Improvements
+Potential improvements:
+* Better dynamic album artwork presentation.
+* Smoother artwork transitions.
+* Professional playback progress slider.
+* Better repeat modes.
+* Shuffle functionality.
+* Favourite management.
+* Better typography.
+* Improved animations.
+* Responsive layouts.
+Preserve existing gesture behaviour.
+PHASE 4 — Playlist System
+Potential features:
+* Create playlists.
+* Rename playlists.
+* Delete playlists.
+* Add songs.
+* Remove songs.
+* Reorder tracks.
+* Play entire playlists.
+* Persistent playlist storage.
+All playlist data must remain local.
+PHASE 5 — Audio Experience
+Potential improvements:
+* Audio focus handling.
+* Headphone button controls.
+* Bluetooth headset controls.
+* Audio output handling.
+* Equalizer, if technically feasible.
+* Sleep timer.
+* Gapless playback, if supported and appropriate.
+These are proposed features, not verified existing functionality.
+PHASE 6 — Settings
+Potential settings:
+* Dark theme.
+* Light theme.
+* Follow system theme.
+* Accent colour.
+* Music scan settings.
+* Playback settings.
+* Sleep timer.
+* About application.
+* App version information.
+PHASE 7 — Performance and Reliability
+Focus on:
+* Faster scanning.
+* Lower memory usage.
+* Smooth scrolling.
+* Efficient artwork loading.
+* Stable playback service.
+* Battery efficiency.
+* Android 12 compatibility.
+* Handling large music libraries.
+PHASE 8 — Final Release
+Tasks:
+* Full regression testing.
+* Verify application permissions.
+* Verify offline behaviour.
+* Verify signing configuration.
+* Build release APK.
+* Preserve signing credentials securely.
+* Create a clean source-code backup.
+* Archive the final working version.
+12. IMMEDIATE NEXT TASK
+Do not immediately start adding new features.
+The next task is:
+Complete Stability and Background QA.
+The user has already confirmed that the player UI and Mini Player/Full Player interactions work.
+Continue with these tests:
+1. Lock the phone and play music for 5 minutes.
+2. Open another app while music continues.
+3. Test notification controls.
+4. Restart the device.
+5. Test repeated Previous/Next operations.
+Record the results separately.
+Do not modify working code unless a reproducible problem is discovered.
+13. PROJECT RECOVERY INSTRUCTIONS FOR A NEW CHATGPT
+If this document is pasted into a new ChatGPT conversation, follow these instructions:
+You are now the technical development assistant for the AC/DC Music Android project.
+First, read this complete backup carefully.
+Do not start making code changes immediately.
+Your first responsibility is to understand the current implementation and preserve the working project.
+Communicate in Bangla.
+Use technical English terms where appropriate.
+The user is developing directly on an Android phone using AndroidIDE / Code on the Go, so instructions must be suitable for a mobile development environment.
+Do not assume Windows, Linux desktop or Android Studio desktop is available.
+When providing terminal commands, ensure they work in the AndroidIDE terminal environment.
+Ask for source files or terminal outputs when necessary.
+Do not invent implementation details.
+If something is unknown, ask the user.
+Always distinguish between:
+* Already implemented.
+* Previously tested.
+* Currently tested.
+* Not yet implemented.
+* Proposed future improvements.
+Most importantly, preserve the existing working application.
+The immediate goal is to finish Stability and Background QA, then continue development according to the roadmap.
+14. FINAL PROJECT OBJECTIVE
+Build AC/DC Music into a professional, polished, stable, completely offline Android music player.
+The final experience should combine:
+* Samsung Music-inspired UI.
+* Beautiful album artwork.
+* Fast local music library.
+* Smooth Mini Player.
+* Expandable Full Player.
+* Reliable background playback.
+* Notification and lock-screen controls.
+* Playlists and favourites.
+* Excellent performance.
+* No advertisements.
+* No tracking.
+* No internet dependency.
+The project must remain maintainable, stable and easy to update.
+END OF MASTER PROJECT BACKUP
