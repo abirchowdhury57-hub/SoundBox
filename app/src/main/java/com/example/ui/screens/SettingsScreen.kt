@@ -80,6 +80,8 @@ fun SettingsScreen(
     onSkipSilenceChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
     onLockScreenControlsChange: (Boolean) -> Unit,
+    onTtPodLockScreenChange: (Boolean) -> Unit,
+    onPreviewLockScreenPlayer: () -> Unit,
     onDontAllowDuplicatesChange: (Boolean) -> Unit,
     onTabVisibilityChange: (SamsungMusicTab, Boolean) -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -268,6 +270,26 @@ fun SettingsScreen(
                             onCheckedChange = onLockScreenControlsChange,
                             switchTestTag = "settings_lock_screen_switch"
                         )
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.setting_ttpod_lock_screen),
+                            subtitle = "Gold 4-way circular control ring on lock screen while playing",
+                            checked = settings.ttPodLockScreenEnabled,
+                            onCheckedChange = onTtPodLockScreenChange,
+                            switchTestTag = "settings_ttpod_lock_screen_switch"
+                        )
+                        AnimatedVisibility(visible = settings.ttPodLockScreenEnabled) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsDivider()
+                                SettingsNavigationRow(
+                                    title = stringResource(R.string.setting_ttpod_lock_screen_preview),
+                                    value = "Test 4-way circular lock screen hub now",
+                                    highlightValue = true,
+                                    onClick = onPreviewLockScreenPlayer,
+                                    modifier = Modifier.testTag("settings_ttpod_lock_screen_preview")
+                                )
+                            }
+                        }
                         SettingsDivider()
                         SettingsSwitchRow(
                             title = stringResource(R.string.setting_no_duplicates),

@@ -41,6 +41,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Optional TTPod-inspired custom Lock Screen Player overlay -->
+        <activity
+            android:name=".LockScreenPlayerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MyApplication" />
+
         <!-- Hardened Media3 MediaSessionService for background & lock-screen playback -->
         <service
             android:name=".MusicPlaybackService"

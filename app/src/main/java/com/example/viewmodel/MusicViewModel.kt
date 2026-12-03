@@ -577,6 +577,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         emitMessage(if (enabled) "Lock screen controls enabled" else "Lock screen controls disabled")
     }
 
+    fun setTtPodLockScreenEnabled(enabled: Boolean) {
+        PlaybackSettingsBridge.update(getApplication()) { it.copy(ttPodLockScreenEnabled = enabled) }
+        emitMessage(if (enabled) "TTPod Lock Screen Player enabled" else "TTPod Lock Screen Player off")
+    }
+
     fun setDontAllowDuplicateSongs(enabled: Boolean) {
         PlaybackSettingsBridge.update(getApplication()) { it.copy(dontAllowDuplicateSongs = enabled) }
     }

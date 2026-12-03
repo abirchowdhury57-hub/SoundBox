@@ -415,6 +415,8 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                 onSkipSilenceChange = viewModel::setSkipSilenceEnabled,
                 onPlaybackSpeedChange = { speed -> viewModel.setPlaybackSpeed(speed, silent = true) },
                 onLockScreenControlsChange = viewModel::setLockScreenControlsEnabled,
+                onTtPodLockScreenChange = viewModel::setTtPodLockScreenEnabled,
+                onPreviewLockScreenPlayer = { LockScreenPlayerActivity.launchPreview(context) },
                 onDontAllowDuplicatesChange = viewModel::setDontAllowDuplicateSongs,
                 onTabVisibilityChange = viewModel::setTabVisible,
                 onOpenSleepTimer = { showSleepTimerDialog = true },

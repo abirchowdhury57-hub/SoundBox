@@ -52,9 +52,13 @@
     <string name="setting_crossfade">Crossfade between tracks</string>
     <string name="setting_skip_silence">Skip silence between tracks</string>
     <string name="setting_lock_screen">Control music from Lock screen</string>
+    <string name="setting_ttpod_lock_screen">TTPod Lock Screen Player</string>
+    <string name="setting_ttpod_lock_screen_preview">Preview Lock Screen Player</string>
     <string name="setting_no_duplicates">Don\'t allow duplicate songs</string>
     <string name="setting_manage_tabs">Manage tabs</string>
     <string name="set_as">Set as</string>
     <string name="change_cover_image">Change cover image</string>
     <string name="reset_cover_image">Reset to original cover</string>
+    <string name="cd_unlock_lockscreen">Unlock and dismiss lock screen player</string>
+    <string name="lockscreen_swipe_hint">Drag ring: Up unlock • Down play/pause • Left/Right skip</string>
 </resources>

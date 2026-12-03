@@ -14,6 +14,7 @@ data class SoundboxSettings(
     val skipSilenceEnabled: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val lockScreenControlsEnabled: Boolean = true,
+    val ttPodLockScreenEnabled: Boolean = true,
     val dontAllowDuplicateSongs: Boolean = true,
     val hiddenTabs: Set<String> = emptySet()
 ) {
@@ -32,6 +33,7 @@ object PlaybackSettingsBridge {
     private const val KEY_SKIP_SILENCE = "skip_silence_enabled"
     private const val KEY_PLAYBACK_SPEED = "playback_speed"
     private const val KEY_LOCK_SCREEN_CONTROLS = "lock_screen_controls"
+    private const val KEY_TTPOD_LOCK_SCREEN = "ttpod_lock_screen_enabled"
     private const val KEY_NO_DUPLICATES = "dont_allow_duplicate_songs"
     private const val KEY_HIDDEN_TABS = "hidden_tabs"
 
@@ -75,6 +77,7 @@ object PlaybackSettingsBridge {
             skipSilenceEnabled = prefs.getBoolean(KEY_SKIP_SILENCE, false),
             playbackSpeed = prefs.getFloat(KEY_PLAYBACK_SPEED, 1.0f).coerceIn(0.5f, 2.0f),
             lockScreenControlsEnabled = prefs.getBoolean(KEY_LOCK_SCREEN_CONTROLS, true),
+            ttPodLockScreenEnabled = prefs.getBoolean(KEY_TTPOD_LOCK_SCREEN, true),
             dontAllowDuplicateSongs = prefs.getBoolean(KEY_NO_DUPLICATES, true),
             hiddenTabs = hidden
         )
@@ -87,6 +90,7 @@ object PlaybackSettingsBridge {
             .putBoolean(KEY_SKIP_SILENCE, settings.skipSilenceEnabled)
             .putFloat(KEY_PLAYBACK_SPEED, settings.playbackSpeed)
             .putBoolean(KEY_LOCK_SCREEN_CONTROLS, settings.lockScreenControlsEnabled)
+            .putBoolean(KEY_TTPOD_LOCK_SCREEN, settings.ttPodLockScreenEnabled)
             .putBoolean(KEY_NO_DUPLICATES, settings.dontAllowDuplicateSongs)
             .putStringSet(KEY_HIDDEN_TABS, settings.hiddenTabs.toSet())
             .apply()
