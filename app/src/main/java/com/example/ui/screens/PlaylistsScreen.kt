@@ -54,12 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ARTWORK_THUMBNAIL_LIST_PX
 import com.example.AlbumArtwork
 import com.example.R
 import com.example.data.MusicTrack
@@ -342,7 +344,7 @@ private fun PlaylistSummaryCard(
         AlbumArtwork(
             artworkUri = playlist.firstArtworkUri,
             cornerRadius = 10.dp,
-            thumbnailSizePx = 144,
+            thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
             crossfadeEnabled = false,
             albumId = playlist.firstAlbumId,
             modifier = Modifier.size(50.dp)
@@ -578,7 +580,7 @@ private fun PlaylistDetailScreen(
                                     .fillMaxWidth()
                                     .background(
                                         if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                        else Color.Transparent
                                     )
                                     .clickable { onPlayTracks(playlist.tracks, index, false) }
                                     .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
@@ -588,7 +590,7 @@ private fun PlaylistDetailScreen(
                                     artworkUri = track.artworkUri,
                                     isPlayingOverlay = isCurrent && isPlaying,
                                     cornerRadius = 12.dp,
-                                    thumbnailSizePx = 144,
+                                    thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                                     crossfadeEnabled = false,
                                     albumId = track.albumId,
                                     modifier = Modifier.size(48.dp)

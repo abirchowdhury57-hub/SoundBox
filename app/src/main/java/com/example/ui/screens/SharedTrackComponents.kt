@@ -50,10 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ARTWORK_THUMBNAIL_LIST_PX
 import com.example.AlbumArtwork
 import com.example.R
 import com.example.data.MusicTrack
@@ -143,7 +145,7 @@ fun TrackRowItem(
             .clip(TrackRowShape)
             .background(
                 if (isCurrentTrack) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.surface.copy(alpha = 0.0f)
+                else Color.Transparent
             )
             .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
@@ -153,7 +155,7 @@ fun TrackRowItem(
             artworkUri = track.artworkUri,
             isPlayingOverlay = isCurrentTrack && isPlaying,
             cornerRadius = 12.dp,
-            thumbnailSizePx = 144,
+            thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
             crossfadeEnabled = false,
             albumId = track.albumId,
             modifier = Modifier.size(48.dp)

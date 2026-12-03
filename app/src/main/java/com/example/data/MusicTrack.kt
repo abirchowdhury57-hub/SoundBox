@@ -110,9 +110,11 @@ fun formatDuration(durationMs: Long): String {
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
+    val secStr = if (seconds < 10L) "0$seconds" else seconds.toString()
     return if (hours > 0L) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        val minStr = if (minutes < 10L) "0$minutes" else minutes.toString()
+        "$hours:$minStr:$secStr"
     } else {
-        String.format(Locale.US, "%d:%02d", minutes, seconds)
+        "$minutes:$secStr"
     }
 }

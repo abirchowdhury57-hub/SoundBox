@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ARTWORK_THUMBNAIL_LIST_PX
 import com.example.AlbumArtwork
 import com.example.R
 import com.example.data.AlbumGroup
@@ -632,7 +633,7 @@ private fun GroupRowCard(
             AlbumArtwork(
                 artworkUri = artworkUri,
                 cornerRadius = 8.dp,
-                thumbnailSizePx = 144,
+                thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                 crossfadeEnabled = false,
                 albumId = albumId,
                 modifier = Modifier.size(48.dp)

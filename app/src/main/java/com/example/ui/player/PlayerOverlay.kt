@@ -15,12 +15,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -91,8 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,6 +99,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -111,6 +111,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.example.ARTWORK_FULL_PLAYER_PX
+import com.example.ARTWORK_THUMBNAIL_LIST_PX
 import com.example.AlbumArtwork
 import com.example.PlaybackUiState
 import com.example.R
@@ -247,10 +249,16 @@ fun SamsungPlayerSheet(
     }
 
     val showFullPlayerLayer by remember {
-        derivedStateOf { currentSheetProgress() > 0.004f || isExpanded }
+        derivedStateOf { currentSheetProgress() > 0.005f || isExpanded }
     }
     val showMiniPlayerLayer by remember {
-        derivedStateOf { currentSheetProgress() < 0.96f }
+        derivedStateOf { currentSheetProgress() < 0.92f }
+    }
+    val showTransitionScrim by remember {
+        derivedStateOf {
+            val p = currentSheetProgress()
+            p > 0.005f && p < 0.995f
+        }
     }
 
     if (isExpanded) {
@@ -259,11 +267,22 @@ fun SamsungPlayerSheet(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val fullHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-        val flingThresholdPxPerSec = with(density) { 420.dp.toPx() }
-        val miniSwipeThresholdPx = with(density) { 54.dp.toPx() }
-        val fullSwipeThresholdPx = with(density) { 70.dp.toPx() }
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
+    val flingThresholdPxPerSec = remember(density) { with(density) { 420.dp.toPx() } }
+    val miniSwipeThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val fullSwipeThresholdPx = remember(density) { with(density) { 70.dp.toPx() } }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { size ->
+                val h = size.height.toFloat()
+                if (h > 0f && h != containerHeightPx) {
+                    containerHeightPx = h
+                }
+            }
+    ) {
+        val fullHeightPx = if (containerHeightPx > 1f) containerHeightPx else 1920f
 
         fun beginSheetDrag() {
             liveDragProgress = expandProgress.value
@@ -293,7 +312,7 @@ fun SamsungPlayerSheet(
             }
         }
 
-        if (showFullPlayerLayer) {
+        if (showTransitionScrim) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -461,7 +480,7 @@ fun SamsungPlayerSheet(
                                     artworkUri = item.artworkUri,
                                     isPlayingOverlay = isActive && chromeState.isPlaying,
                                     cornerRadius = 10.dp,
-                                    thumbnailSizePx = 128,
+                                    thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                                     crossfadeEnabled = false,
                                     albumId = item.albumId,
                                     modifier = Modifier.size(44.dp)
@@ -543,20 +562,28 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .height(64.dp)
-            .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
-            .drawBehind {
-                val tint = dynamicTintState?.value ?: dynamicTint
-                val pillBase = if (tint.luminance() > 0.58f) {
-                    lerp(tint, Color(0xFF1F170B), 0.28f)
-                } else if (tint.luminance() < 0.14f) {
-                    lerp(tint, DefaultGoldTint, 0.35f)
-                } else {
-                    tint
+            .drawWithCache {
+                var cachedTint = Color.Unspecified
+                var cachedBrush: Brush? = null
+                onDrawBehind {
+                    val tint = dynamicTintState?.value ?: dynamicTint
+                    if (cachedBrush == null || tint != cachedTint) {
+                        cachedTint = tint
+                        val pillBase = if (tint.luminance() > 0.58f) {
+                            lerp(tint, Color(0xFF1F170B), 0.28f)
+                        } else if (tint.luminance() < 0.14f) {
+                            lerp(tint, DefaultGoldTint, 0.35f)
+                        } else {
+                            tint
+                        }
+                        val pillEdge = lerp(pillBase, Color.Black, 0.14f)
+                        cachedBrush = Brush.horizontalGradient(listOf(pillBase, pillEdge))
+                    }
+                    drawRect(brush = cachedBrush!!)
                 }
-                val pillEdge = lerp(pillBase, Color.Black, 0.14f)
-                drawRect(brush = Brush.horizontalGradient(listOf(pillBase, pillEdge)))
             }
+            .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
             .pointerInput(Unit) {
                 val velocityTracker = VelocityTracker()
                 var fallbackAccumulatedY = 0f
@@ -671,7 +698,7 @@ fun MiniPlayerBar(
                         artworkUri = activeTrack.artworkUri,
                         isPlayingOverlay = false,
                         cornerRadius = 24.dp,
-                        thumbnailSizePx = 144,
+                        thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                         crossfadeEnabled = false,
                         albumId = activeTrack.albumId,
                         modifier = Modifier
@@ -829,28 +856,35 @@ private fun FullPlayerContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                val tint = dynamicTintState.value
-                val brush = if (isLightTheme) {
-                    val vividBottom = if (tint.luminance() > 0.65f) {
-                        lerp(tint, Color(0xFF3A2408), 0.25f)
-                    } else {
-                        tint
+            .drawWithCache {
+                var cachedTint = Color.Unspecified
+                var cachedBrush: Brush? = null
+                onDrawBehind {
+                    val tint = dynamicTintState.value
+                    if (cachedBrush == null || tint != cachedTint) {
+                        cachedTint = tint
+                        cachedBrush = if (isLightTheme) {
+                            val vividBottom = if (tint.luminance() > 0.65f) {
+                                lerp(tint, Color(0xFF3A2408), 0.25f)
+                            } else {
+                                tint
+                            }
+                            Brush.verticalGradient(
+                                0.00f to Color.White,
+                                0.46f to lerp(Color.White, vividBottom, 0.14f),
+                                0.72f to lerp(Color.White, vividBottom, 0.54f),
+                                1.00f to lerp(Color.White, vividBottom, 0.84f)
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0.00f to lerp(Color(0xFF0A0A0C), tint, 0.14f),
+                                0.52f to lerp(Color(0xFF101014), tint, 0.24f),
+                                1.00f to lerp(Color(0xFF09090B), tint, 0.44f)
+                            )
+                        }
                     }
-                    Brush.verticalGradient(
-                        0.00f to Color.White,
-                        0.46f to lerp(Color.White, vividBottom, 0.14f),
-                        0.72f to lerp(Color.White, vividBottom, 0.54f),
-                        1.00f to lerp(Color.White, vividBottom, 0.84f)
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0.00f to lerp(Color(0xFF0A0A0C), tint, 0.14f),
-                        0.52f to lerp(Color(0xFF101014), tint, 0.24f),
-                        1.00f to lerp(Color(0xFF09090B), tint, 0.44f)
-                    )
+                    drawRect(brush = cachedBrush!!)
                 }
-                drawRect(brush = brush)
             }
             .pointerInput(Unit) {
                 val vTracker = VelocityTracker()
@@ -1138,7 +1172,8 @@ private fun FullPlayerContent(
                             cornerRadius = 24.dp,
                             isPlayingOverlay = false,
                             showBorder = false,
-                            thumbnailSizePx = 640,
+                            thumbnailSizePx = ARTWORK_FULL_PLAYER_PX,
+                            crossfadeEnabled = false,
                             albumId = activeTrack.albumId,
                             modifier = Modifier.fillMaxSize()
                         )

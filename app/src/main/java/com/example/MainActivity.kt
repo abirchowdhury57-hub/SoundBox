@@ -245,9 +245,18 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     .fillMaxSize()
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
-                val bottomPadding = PaddingValues(
-                    bottom = innerPadding.calculateBottomPadding() + if (hasActiveTrack) 88.dp else 0.dp
-                )
+                val bottomInset = innerPadding.calculateBottomPadding()
+                val bottomPadding = remember(bottomInset, hasActiveTrack) {
+                    PaddingValues(bottom = bottomInset + if (hasActiveTrack) 88.dp else 0.dp)
+                }
+                val isDashboardVisible = !isFullPlayerExpanded && !isSettingsOpen && !isEqualizerOpen && !isQaScreenOpen
+                val onCreatePlaylistCallback = remember(viewModel) { { name: String -> viewModel.createPlaylist(name) } }
+                val onRescanCallback = remember(viewModel) { { viewModel.rescanLibrary(silent = false) } }
+                val onPlayTrackCallback = remember(viewModel) {
+                    { track: MusicTrack, list: List<MusicTrack> ->
+                        viewModel.playSingleTrackInLibrary(track, list)
+                    }
+                }
                 SamsungMusicDashboard(
                     selectedTab = selectedTab,
                     isSearchActive = isSearchActive,
@@ -268,7 +277,7 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     selectedPlaylistId = selectedPlaylistId,
                     activeDetail = activeLibraryDetail,
                     currentTrackId = currentTrackId,
-                    isPlaying = isPlaying,
+                    isPlaying = isPlaying && isDashboardVisible,
                     sleepTimerActive = sleepTimerActive,
                     sleepTimerStateFlow = viewModel.sleepTimerState,
                     equalizerActive = equalizerActive,
@@ -287,7 +296,7 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     onCloseDetail = viewModel::closeLibraryDetail,
                     onOpenPlaylist = viewModel::openPlaylistDetail,
                     onClosePlaylist = viewModel::closePlaylistDetail,
-                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                    onCreatePlaylist = onCreatePlaylistCallback,
                     onRenamePlaylist = viewModel::renamePlaylist,
                     onDeletePlaylist = viewModel::deletePlaylist,
                     onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
@@ -298,16 +307,14 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     onOpenSleepTimer = { showSleepTimerDialog = true },
                     onOpenThemePicker = { showThemeDialog = true },
                     onOpenQaScreen = viewModel::openQaScreen,
-                    onRescan = { viewModel.rescanLibrary(silent = false) },
+                    onRescan = onRescanCallback,
                     onToggleDemoTracks = {
                         if (hasDemoTracks) viewModel.clearOfflineDemoTracks()
                         else viewModel.installOfflineDemoTracks()
                     },
                     onRequestAudioPermission = requestPermissions,
                     onLoadDemoTracks = viewModel::installOfflineDemoTracks,
-                    onPlayTrack = { track, list ->
-                        viewModel.playSingleTrackInLibrary(track, list)
-                    },
+                    onPlayTrack = onPlayTrackCallback,
                     onPlayList = viewModel::playTrackList,
                     onToggleFavourite = viewModel::toggleFavourite,
                     onPlayNext = viewModel::addPlayNext,
@@ -532,21 +539,31 @@ private fun PlayerSheetHost(
         viewModel.playbackState.value.toPlayerChromeState()
     }
     val chromeState by chromeStateFlow.collectAsStateWithLifecycle(initialValue = initialChromeState)
+    val isFavourite = remember(chromeState.currentTrack?.id, favouriteUris) {
+        chromeState.currentTrack?.contentUri?.toString() in favouriteUris
+    }
+    val onPrevious = remember(viewModel) { { viewModel.musicController.skipPrevious() } }
+    val onPlayPause = remember(viewModel) { { viewModel.musicController.togglePlayPause() } }
+    val onNext = remember(viewModel) { { viewModel.musicController.skipNext() } }
+    val onSeekTo = remember(viewModel) { { pos: Long -> viewModel.musicController.seekTo(pos) } }
+    val onToggleShuffle = remember(viewModel) { { viewModel.musicController.toggleShuffle() } }
+    val onCycleRepeat = remember(viewModel) { { viewModel.musicController.cycleRepeatMode() } }
+    val onSelectQueueIndex = remember(viewModel) { { idx: Int -> viewModel.musicController.skipToQueueIndex(idx) } }
     SamsungPlayerSheet(
         isExpanded = isExpanded,
         chromeState = chromeState,
         playbackStateFlow = viewModel.playbackState,
-        isFavourite = chromeState.currentTrack?.contentUri?.toString() in favouriteUris,
+        isFavourite = isFavourite,
         onExpandedChange = viewModel::setFullPlayerExpanded,
-        onPrevious = { viewModel.musicController.skipPrevious() },
-        onPlayPause = { viewModel.musicController.togglePlayPause() },
-        onNext = { viewModel.musicController.skipNext() },
-        onSeekTo = { viewModel.musicController.seekTo(it) },
-        onToggleShuffle = { viewModel.musicController.toggleShuffle() },
-        onCycleRepeat = { viewModel.musicController.cycleRepeatMode() },
+        onPrevious = onPrevious,
+        onPlayPause = onPlayPause,
+        onNext = onNext,
+        onSeekTo = onSeekTo,
+        onToggleShuffle = onToggleShuffle,
+        onCycleRepeat = onCycleRepeat,
         onToggleFavourite = viewModel::toggleFavourite,
         onAddToPlaylist = onAddToPlaylist,
-        onSelectQueueIndex = { viewModel.musicController.skipToQueueIndex(it) },
+        onSelectQueueIndex = onSelectQueueIndex,
         equalizerActive = equalizerActive,
         sleepTimerActive = sleepTimerActive,
         sleepTimerStateFlow = viewModel.sleepTimerState,

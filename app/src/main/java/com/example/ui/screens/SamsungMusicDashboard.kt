@@ -84,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -93,6 +94,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ARTWORK_THUMBNAIL_GRID_PX
+import com.example.ARTWORK_THUMBNAIL_LIST_PX
 import com.example.AlbumArtwork
 import com.example.R
 import com.example.data.AlbumGroup
@@ -560,7 +563,7 @@ fun SamsungMusicDashboard(
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
-                    beyondViewportPageCount = 1
+                    beyondViewportPageCount = 0
                 ) { page ->
                     when (tabs[page]) {
                         SamsungMusicTab.FAVOURITES -> FavoritesTabPage(
@@ -802,9 +805,6 @@ private fun FavoritesTabPage(
     onOpenPlaylist: (Long) -> Unit
 ) {
     val gridState = rememberLazyGridState()
-    val isScrolled by remember(gridState) {
-        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 }
-    }
     val favAlbumCount = remember(favouriteTracks) {
         favouriteTracks.mapTo(HashSet()) { it.album }.size
     }
@@ -823,10 +823,7 @@ private fun FavoritesTabPage(
     }
     val topFavPlaylists = remember(playlists) { playlists.take(4) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
@@ -901,6 +898,10 @@ private fun FavoritesTabPage(
                 )
             }
         }
+        ScrollTopHairline(
+            isScrolled = { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -929,7 +930,7 @@ private fun SamsungFavoriteOverlayCard(
             AlbumArtwork(
                 artworkUri = artworkUri,
                 cornerRadius = 20.dp,
-                thumbnailSizePx = 320,
+                thumbnailSizePx = ARTWORK_THUMBNAIL_GRID_PX,
                 crossfadeEnabled = false,
                 albumId = albumId,
                 modifier = Modifier.fillMaxSize()
@@ -992,13 +993,7 @@ private fun PlaylistsTabPage(
     onDeletePlaylist: (PlaylistUiModel) -> Unit
 ) {
     val listState = rememberLazyListState()
-    val isScrolled by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1132,6 +1127,10 @@ private fun PlaylistsTabPage(
             }
         }
         }
+        ScrollTopHairline(
+            isScrolled = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -1154,7 +1153,7 @@ private fun SmartPlaylistSquareCard(
             AlbumArtwork(
                 artworkUri = artworkUri,
                 cornerRadius = 20.dp,
-                thumbnailSizePx = 300,
+                thumbnailSizePx = ARTWORK_THUMBNAIL_GRID_PX,
                 crossfadeEnabled = false,
                 albumId = albumId,
                 modifier = Modifier.size(154.dp)
@@ -1221,7 +1220,7 @@ private fun UserPlaylistRow(
             AlbumArtwork(
                 artworkUri = playlist.firstArtworkUri,
                 cornerRadius = 12.dp,
-                thumbnailSizePx = 144,
+                thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                 crossfadeEnabled = false,
                 albumId = playlist.firstAlbumId,
                 modifier = Modifier.size(54.dp)
@@ -1326,13 +1325,7 @@ private fun TracksTabPage(
     onAddToPlaylist: (MusicTrack) -> Unit
 ) {
     val listState = rememberLazyListState()
-    val isScrolled by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1413,6 +1406,10 @@ private fun TracksTabPage(
             }
         }
         }
+        ScrollTopHairline(
+            isScrolled = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -1442,7 +1439,7 @@ private fun SamsungCleanTrackRow(
                 artworkUri = track.artworkUri,
                 isPlayingOverlay = isCurrentTrack && isPlaying,
                 cornerRadius = 12.dp,
-                thumbnailSizePx = 144,
+                thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                 crossfadeEnabled = false,
                 albumId = track.albumId,
                 modifier = Modifier.size(48.dp)
@@ -1550,13 +1547,7 @@ private fun AlbumsTabPage(
         return
     }
     val gridState = rememberLazyGridState()
-    val isScrolled by remember(gridState) {
-        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
@@ -1588,7 +1579,7 @@ private fun AlbumsTabPage(
                     AlbumArtwork(
                         artworkUri = album.artworkUri,
                         cornerRadius = 20.dp,
-                        thumbnailSizePx = 320,
+                        thumbnailSizePx = ARTWORK_THUMBNAIL_GRID_PX,
                         crossfadeEnabled = false,
                         albumId = album.firstAlbumId,
                         modifier = Modifier
@@ -1616,6 +1607,10 @@ private fun AlbumsTabPage(
                 }
             }
         }
+        ScrollTopHairline(
+            isScrolled = { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -1630,13 +1625,7 @@ private fun ArtistsTabPage(
         return
     }
     val listState = rememberLazyListState()
-    val isScrolled by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1663,6 +1652,10 @@ private fun ArtistsTabPage(
                 )
             }
         }
+        ScrollTopHairline(
+            isScrolled = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -1677,13 +1670,7 @@ private fun GenresTabPage(
         return
     }
     val listState = rememberLazyListState()
-    val isScrolled by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1710,6 +1697,10 @@ private fun GenresTabPage(
                 )
             }
         }
+        ScrollTopHairline(
+            isScrolled = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -1724,13 +1715,7 @@ private fun FoldersTabPage(
         return
     }
     val listState = rememberLazyListState()
-    val isScrolled by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isScrolled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), thickness = 0.5.dp)
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1757,7 +1742,25 @@ private fun FoldersTabPage(
                 )
             }
         }
+        ScrollTopHairline(
+            isScrolled = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
+}
+
+@Composable
+private fun ScrollTopHairline(
+    isScrolled: () -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+        thickness = 0.5.dp,
+        modifier = modifier.graphicsLayer {
+            alpha = if (isScrolled()) 1f else 0f
+        }
+    )
 }
 
 @Composable
@@ -1784,7 +1787,7 @@ private fun SamsungGroupListRow(
                 AlbumArtwork(
                     artworkUri = artworkUri,
                     cornerRadius = if (circularArt) 26.dp else 12.dp,
-                    thumbnailSizePx = 144,
+                    thumbnailSizePx = ARTWORK_THUMBNAIL_LIST_PX,
                     crossfadeEnabled = false,
                     albumId = albumId,
                     modifier = Modifier
