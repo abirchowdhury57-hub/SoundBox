@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -16,6 +17,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
+import android.text.format.DateFormat as AndroidDateFormat
 import android.util.LruCache
 import android.util.Size as AndroidSize
 import android.view.WindowManager
@@ -114,6 +117,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,16 +158,16 @@ private data class LockScreenUiState(
 
 /**
  * Off-main-thread lightly blurred background artwork cache.
- * Computes a subtle shadow-soft blur once per track at 480px on Dispatchers.IO so uncropped
- * portraits and cover details stay clearly recognizable while Compose renders at 60-120fps.
+ * Computes a gentle 3-pass shadow-soft blur (~6-7dp equivalent) once per track at 960px on
+ * Dispatchers.IO so artist faces and cover details stay softly recognizable at 60-120fps.
  */
 private object BlurredLockArtworkCache {
-    private const val SAMPLE_DIM_PX = 480
-    private const val BLUR_RADIUS = 3
-    private const val BLUR_PASSES = 2
+    private const val SAMPLE_DIM_PX = 960
+    private const val BLUR_RADIUS = 2
+    private const val BLUR_PASSES = 3
     private const val DEFAULT_KEY = "__default_soundbox_artwork__"
 
-    private val cache = LruCache<String, ImageBitmap>(5)
+    private val cache = LruCache<String, ImageBitmap>(3)
 
     fun get(key: String): ImageBitmap? = cache.get(key)
 
@@ -288,6 +292,35 @@ private object BlurredLockArtworkCache {
     }
 
     private fun decodeEmbeddedAudioArt(context: Context, uri: Uri): Bitmap? {
+        // Prefer full-resolution embedded ID3 artwork first so edge-to-edge background blur
+        // never suffers from low-resolution MediaStore thumbnail pixelation.
+        val retriever = MediaMetadataRetriever()
+        val embedded = try {
+            retriever.setDataSource(context, uri)
+            val bytes = retriever.embeddedPicture
+            if (bytes != null && bytes.isNotEmpty()) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, SAMPLE_DIM_PX)
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                        ?.let { scaleToMaxDim(it, SAMPLE_DIM_PX) }
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+        if (embedded != null) return embedded
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val thumb = runCatching {
                 context.contentResolver.loadThumbnail(
@@ -298,24 +331,7 @@ private object BlurredLockArtworkCache {
             }.getOrNull()
             if (thumb != null) return scaleToMaxDim(thumb, SAMPLE_DIM_PX)
         }
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            val bytes = retriever.embeddedPicture ?: return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, SAMPLE_DIM_PX)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-            scaleToMaxDim(decoded, SAMPLE_DIM_PX)
-        } catch (_: Exception) {
-            null
-        } finally {
-            runCatching { retriever.release() }
-        }
+        return null
     }
 
     private fun computeSampleSize(rawW: Int, rawH: Int, targetPx: Int): Int {
@@ -435,9 +451,6 @@ class LockScreenPlayerActivity : ComponentActivity() {
     private var lastPreviousElapsedMs: Long = 0L
     private var systemReceiver: BroadcastReceiver? = null
 
-    private val timeFormat by lazy { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    private val dateFormat by lazy { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()) }
-
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             syncFromPlayer(player)
@@ -454,14 +467,18 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = WeakReference(this)
         isPreviewMode = intent?.getBooleanExtra(EXTRA_PREVIEW_MODE, false) == true
 
         configureLockScreenWindow()
+        disablePendingTransition(isOpen = true)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+        applyIntentTrackExtras(intent)
         refreshClock()
+        registerSystemReceiver()
 
         setContent {
             AcdcMusicTheme(themeMode = AppThemeMode.DARK) {
@@ -480,14 +497,23 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         isPreviewMode = intent.getBooleanExtra(EXTRA_PREVIEW_MODE, false)
+        configureLockScreenWindow()
+        disablePendingTransition(isOpen = true)
+        applyIntentTrackExtras(intent)
         refreshClock()
-        mediaController?.let { syncFromPlayer(it) }
+        uiState.update { it.copy(wakeSequence = it.wakeSequence + 1) }
+        val controller = mediaController
+        if (controller != null) {
+            syncFromPlayer(controller)
+        } else {
+            connectMediaController()
+        }
     }
 
     override fun onStart() {
         super.onStart()
-        registerSystemReceiver()
         connectMediaController()
     }
 
@@ -499,12 +525,14 @@ class LockScreenPlayerActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        unregisterSystemReceiver()
         releaseMediaController()
         super.onStop()
     }
 
     override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
         unregisterSystemReceiver()
         releaseMediaController()
         super.onDestroy()
@@ -513,9 +541,67 @@ class LockScreenPlayerActivity : ComponentActivity() {
     private fun configureLockScreenWindow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
+            setTurnScreenOn(false)
         } else {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+        window.setWindowAnimations(0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    private fun disablePendingTransition(isOpen: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(
+                if (isOpen) OVERRIDE_TRANSITION_OPEN else OVERRIDE_TRANSITION_CLOSE,
+                0,
+                0
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    private fun applyIntentTrackExtras(intent: Intent?) {
+        if (intent == null) return
+        val extraTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+        val extraArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() }
+        val extraArtworkUri = intent.getStringExtra(EXTRA_ARTWORK_URI)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val extraFallbackUri = intent.getStringExtra(EXTRA_FALLBACK_AUDIO_URI)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val hasPlayingExtra = intent.hasExtra(EXTRA_IS_PLAYING)
+        val extraIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
+
+        if (extraTitle != null || extraArtist != null || extraArtworkUri != null ||
+            extraFallbackUri != null || hasPlayingExtra
+        ) {
+            uiState.update { prev ->
+                prev.copy(
+                    title = extraTitle ?: prev.title,
+                    artist = extraArtist ?: prev.artist,
+                    artworkUri = extraArtworkUri ?: prev.artworkUri,
+                    fallbackAudioUri = extraFallbackUri ?: prev.fallbackAudioUri,
+                    isPlaying = if (hasPlayingExtra) extraIsPlaying else prev.isPlaying
+                )
+            }
         }
     }
 
@@ -530,7 +616,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
                     Intent.ACTION_USER_PRESENT -> {
                         if (!isPreviewMode && !isFinishing && !isDestroyed) {
-                            finish()
+                            finishCleanly()
                         }
                     }
                 }
@@ -609,10 +695,12 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
     private fun refreshClock() {
         val now = Date()
+        val systemTimeText = AndroidDateFormat.getTimeFormat(this).format(now)
+        val systemDateText = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
         uiState.update {
             it.copy(
-                timeText = timeFormat.format(now),
-                dateText = dateFormat.format(now)
+                timeText = systemTimeText,
+                dateText = systemDateText
             )
         }
     }
@@ -683,7 +771,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
                 this,
                 object : KeyguardManager.KeyguardDismissCallback() {
                     override fun onDismissSucceeded() {
-                        if (!isFinishing && !isDestroyed) finish()
+                        finishCleanly()
                     }
 
                     override fun onDismissCancelled() {
@@ -691,29 +779,143 @@ class LockScreenPlayerActivity : ComponentActivity() {
                     }
 
                     override fun onDismissError() {
-                        if (!isFinishing && !isDestroyed) finish()
+                        finishCleanly()
                     }
                 }
             )
         } else {
+            finishCleanly()
+        }
+    }
+
+    private fun finishCleanly() {
+        if (isFinishing || isDestroyed) return
+        if (!isPreviewMode) {
+            runCatching { finishAndRemoveTask() }.onFailure { finish() }
+        } else {
             finish()
         }
+        disablePendingTransition(isOpen = false)
     }
 
     companion object {
         private const val EXTRA_PREVIEW_MODE = "extra_preview_mode"
+        private const val EXTRA_TITLE = "extra_track_title"
+        private const val EXTRA_ARTIST = "extra_track_artist"
+        private const val EXTRA_ARTWORK_URI = "extra_track_artwork_uri"
+        private const val EXTRA_FALLBACK_AUDIO_URI = "extra_track_fallback_audio_uri"
+        private const val EXTRA_IS_PLAYING = "extra_track_is_playing"
 
-        fun launchOverLockScreen(context: Context) {
-            val intent = Intent(context.applicationContext, LockScreenPlayerActivity::class.java).apply {
+        @Volatile
+        private var activeInstance: WeakReference<LockScreenPlayerActivity>? = null
+
+        fun dismissIfActiveOverLockScreen() {
+            val activity = activeInstance?.get() ?: return
+            if (!activity.isPreviewMode && !activity.isFinishing && !activity.isDestroyed) {
+                activity.runOnUiThread { activity.finishCleanly() }
+            }
+        }
+
+        suspend fun prewarmBlurredArtwork(
+            context: Context,
+            artworkUri: Uri?,
+            fallbackAudioUri: Uri?
+        ) {
+            BlurredLockArtworkCache.loadBlurred(
+                context = context.applicationContext,
+                artworkUri = artworkUri,
+                fallbackAudioUri = fallbackAudioUri
+            )
+        }
+
+        fun canLaunchOverLockScreenReliably(context: Context): Boolean {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(context)
+        }
+
+        fun openOverlayPermissionSettings(context: Context) {
+            val overlayIntent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val opened = runCatching { context.startActivity(overlayIntent) }
+            if (opened.isFailure) {
+                openAppDetailsSettings(context)
+            }
+        }
+
+        fun openLockScreenPermissionSettings(context: Context) {
+            // Try OEM permission editor (Xiaomi MIUI/HyperOS "Show on lock screen" & background pop-ups) first
+            val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val openedOem = runCatching { context.startActivity(miuiIntent) }
+            if (openedOem.isFailure) {
+                openAppDetailsSettings(context)
+            }
+        }
+
+        private fun openAppDetailsSettings(context: Context) {
+            val detailsIntent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(detailsIntent) }
+        }
+
+        fun launchOverLockScreen(
+            context: Context,
+            title: String? = null,
+            artist: String? = null,
+            artworkUri: Uri? = null,
+            fallbackAudioUri: Uri? = null,
+            isPlaying: Boolean? = null
+        ) {
+            val intent = Intent(context, LockScreenPlayerActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
                 putExtra(EXTRA_PREVIEW_MODE, false)
+                if (!title.isNullOrBlank()) putExtra(EXTRA_TITLE, title)
+                if (!artist.isNullOrBlank()) putExtra(EXTRA_ARTIST, artist)
+                artworkUri?.let { putExtra(EXTRA_ARTWORK_URI, it.toString()) }
+                fallbackAudioUri?.let { putExtra(EXTRA_FALLBACK_AUDIO_URI, it.toString()) }
+                if (isPlaying != null) putExtra(EXTRA_IS_PLAYING, isPlaying)
             }
-            runCatching { context.applicationContext.startActivity(intent) }
+            activeInstance?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.let { existing ->
+                existing.runOnUiThread {
+                    existing.applyIntentTrackExtras(intent)
+                    existing.refreshClock()
+                }
+            }
+            val noAnimOptions = runCatching {
+                ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+            }.getOrNull()
+            val started = runCatching {
+                if (noAnimOptions != null) {
+                    context.startActivity(intent, noAnimOptions)
+                } else {
+                    context.startActivity(intent)
+                }
+            }
+            if (started.isFailure) {
+                runCatching {
+                    if (noAnimOptions != null) {
+                        context.applicationContext.startActivity(intent, noAnimOptions)
+                    } else {
+                        context.applicationContext.startActivity(intent)
+                    }
+                }
+            }
         }
 
         fun launchPreview(context: Context) {
@@ -803,13 +1005,13 @@ private fun TtPodLockScreenContent(
             }
             .testTag("ttpod_lockscreen_root")
     ) {
-        // 1. Uncropped Full-Aspect Blurred Album Art Background (ContentScale.Fit over pitch black)
+        // 1. Full-Screen Edge-to-Edge Softly Blurred Album Art Background (behind status & nav bars)
         if (blurredArtwork != null) {
             Image(
                 bitmap = blurredArtwork,
                 contentDescription = null,
                 alignment = Alignment.Center,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
@@ -817,16 +1019,16 @@ private fun TtPodLockScreenContent(
             )
         }
 
-        // 2. Balanced Shadow Scrim (0.45-0.60 alpha) + Subtle Warm-Gold Hub Glow
+        // 2. Mild Balanced Shadow Scrim (0.35-0.45 alpha) + Subtle Warm-Gold Hub Glow
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
                     val darkScrim = Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.50f),
-                        0.38f to Color.Black.copy(alpha = 0.45f),
-                        0.72f to Color.Black.copy(alpha = 0.54f),
-                        1.0f to Color.Black.copy(alpha = 0.60f)
+                        0.0f to Color.Black.copy(alpha = 0.40f),
+                        0.38f to Color.Black.copy(alpha = 0.35f),
+                        0.72f to Color.Black.copy(alpha = 0.40f),
+                        1.0f to Color.Black.copy(alpha = 0.45f)
                     )
                     val goldHubGlow = Brush.radialGradient(
                         colors = listOf(LockGoldPrimary.copy(alpha = 0.12f), Color.Transparent),
@@ -865,13 +1067,16 @@ private fun TtPodLockScreenContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(top = 18.dp)
             ) {
+                val formattedClock = state.timeText.ifEmpty { "--:--" }
                 Text(
-                    text = state.timeText.ifEmpty { "--:--" },
+                    text = formattedClock,
+                    maxLines = 1,
+                    softWrap = false,
                     style = TextStyle(
-                        fontSize = 56.sp,
+                        fontSize = if (formattedClock.length > 5) 50.sp else 56.sp,
                         fontWeight = FontWeight.Light,
                         color = LockTextPrimary,
-                        letterSpacing = 1.8.sp,
+                        letterSpacing = if (formattedClock.length > 5) 0.8.sp else 1.8.sp,
                         shadow = lockTextShadow
                     )
                 )
@@ -998,14 +1203,6 @@ private fun TtPodFourWayHub(
         } else {
             if (y < 0f) HubDirection.UP else HubDirection.DOWN
         }
-    }
-
-    val statusText = when (armedDirection) {
-        HubDirection.UP -> "Release to Unlock"
-        HubDirection.DOWN -> if (isPlaying) "Release to Pause" else "Release to Play"
-        HubDirection.LEFT -> "Release for Previous"
-        HubDirection.RIGHT -> "Release for Next"
-        HubDirection.NONE -> stringResource(R.string.lockscreen_swipe_hint)
     }
 
     Column(
@@ -1252,17 +1449,5 @@ private fun TtPodFourWayHub(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = statusText,
-            fontSize = 12.sp,
-            fontWeight = if (armedDirection != HubDirection.NONE) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (armedDirection != HubDirection.NONE) LockGoldBright else LockTextSecondary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

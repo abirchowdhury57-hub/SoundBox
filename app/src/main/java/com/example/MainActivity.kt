@@ -294,6 +294,7 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     onToggleFavourite = viewModel::toggleFavourite,
                     onPlayNext = viewModel::addPlayNext,
                     onAddToPlaylistDialog = { trackForPlaylistDialog = it },
+                    onOpenTrackDetails = { trackForDetailsDialog = it },
                     onChangeCoverImage = launchCoverPicker
                 )
             }
@@ -313,7 +314,6 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                 onOpenPlaybackSpeed = { showPlaybackSpeedDialog = true },
                 onOpenTrackDetails = { trackForDetailsDialog = it },
                 onOpenSetAs = { trackForSetAsDialog = it },
-                onChangeCoverImage = launchCoverPicker,
                 onOpenSettings = viewModel::openSettings
             )
         }
@@ -457,7 +457,6 @@ private fun PlayerSheetHost(
     onOpenPlaybackSpeed: () -> Unit,
     onOpenTrackDetails: (MusicTrack) -> Unit,
     onOpenSetAs: (MusicTrack) -> Unit,
-    onChangeCoverImage: (MusicTrack) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val chromeStateFlow = remember(viewModel) {
@@ -477,6 +476,7 @@ private fun PlayerSheetHost(
     val onToggleShuffle = remember(viewModel) { { viewModel.musicController.toggleShuffle() } }
     val onCycleRepeat = remember(viewModel) { { viewModel.musicController.cycleRepeatMode() } }
     val onSelectQueueIndex = remember(viewModel) { { idx: Int -> viewModel.musicController.skipToQueueIndex(idx) } }
+    val onRefreshPlaybackState = remember(viewModel) { { viewModel.musicController.refreshState() } }
     SamsungPlayerSheet(
         isExpanded = isExpanded,
         chromeState = chromeState,
@@ -500,7 +500,7 @@ private fun PlayerSheetHost(
         onOpenPlaybackSpeed = onOpenPlaybackSpeed,
         onOpenTrackDetails = onOpenTrackDetails,
         onOpenSetAs = onOpenSetAs,
-        onChangeCoverImage = onChangeCoverImage,
-        onOpenSettings = onOpenSettings
+        onOpenSettings = onOpenSettings,
+        onRefreshPlaybackState = onRefreshPlaybackState
     )
 }

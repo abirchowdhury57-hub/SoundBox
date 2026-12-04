@@ -55,6 +55,7 @@
     <string name="set_as">Set as</string>
     <string name="change_cover_image">Change cover image</string>
     <string name="reset_cover_image">Reset to original cover</string>
+    <string name="setting_ttpod_overlay_permission">Background lock screen wake</string>
+    <string name="setting_ttpod_oem_lock_permission">Device lock screen permissions</string>
     <string name="cd_unlock_lockscreen">Unlock and dismiss lock screen player</string>
-    <string name="lockscreen_swipe_hint">Drag ring: Up unlock • Down play/pause • Left/Right skip</string>
 </resources>

@@ -316,9 +316,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val genreGroups: StateFlow<List<GenreGroup>> = filteredSortedTracks
         .map { tracks ->
-            tracks.groupBy { it.genre }
-                .map { (genreName, genreTracks) -> GenreGroup(genreName, genreTracks) }
-                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.genreName })
+            tracks.groupBy {
+                com.example.data.GenreNormalizer.normalizeOrUnknown(it.genre)
+                    .lowercase(java.util.Locale.ROOT)
+            }
+                .map { (_, genreTracks) ->
+                    val displayName = com.example.data.GenreNormalizer.normalizeOrUnknown(
+                        genreTracks.firstOrNull()?.genre
+                    )
+                    GenreGroup(displayName, genreTracks)
+                }
+                .sortedWith(
+                    compareBy<GenreGroup> { it.genreName == com.example.data.GenreNormalizer.UNKNOWN_GENRE }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.genreName }
+                )
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -395,9 +406,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var genreEnrichmentJob: Job? = null
+
     fun rescanLibrary(silent: Boolean = false) {
         viewModelScope.launch {
             _isScanning.value = true
+            genreEnrichmentJob?.cancel()
             val scanned = scanner.scanDeviceMusic()
             val resolvedTracks = withContext(Dispatchers.Default) {
                 applyCoverOverrides(scanned, _customCoverOverrides.value)
@@ -407,6 +421,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _isScanning.value = false
             if (!silent) {
                 emitMessage("Library synced: ${scanned.size} local track${if (scanned.size == 1) "" else "s"}")
+            }
+
+            // Enrich any tracks missing MediaStore genre from embedded file metadata off the main thread
+            if (scanned.any { it.genre == com.example.data.GenreNormalizer.UNKNOWN_GENRE }) {
+                genreEnrichmentJob = viewModelScope.launch {
+                    val enriched = scanner.enrichMissingGenres(scanned)
+                    if (enriched !== scanned) {
+                        val enrichedWithCovers = withContext(Dispatchers.Default) {
+                            applyCoverOverrides(enriched, _customCoverOverrides.value)
+                        }
+                        _rawScannedTracks.value = enriched
+                        musicController.updateTrackCatalog(enrichedWithCovers)
+                    }
+                }
             }
         }
     }

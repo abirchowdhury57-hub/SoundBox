@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -188,6 +189,7 @@ fun SamsungMusicDashboard(
     onToggleFavourite: (MusicTrack) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
     onAddToPlaylistDialog: (MusicTrack) -> Unit,
+    onOpenTrackDetails: (MusicTrack) -> Unit = {},
     onChangeCoverImage: (MusicTrack) -> Unit = {}
 ) {
     // Playlist Detail View (reuses full Room playlist manager)
@@ -229,6 +231,7 @@ fun SamsungMusicDashboard(
             onToggleFavourite = onToggleFavourite,
             onPlayNext = onPlayNext,
             onAddToPlaylist = onAddToPlaylistDialog,
+            onOpenTrackDetails = onOpenTrackDetails,
             onChangeCoverImage = onChangeCoverImage
         )
         return
@@ -522,7 +525,8 @@ fun SamsungMusicDashboard(
                     onPlayTrack = onPlayTrack,
                     onToggleFavourite = onToggleFavourite,
                     onPlayNext = onPlayNext,
-                    onAddToPlaylist = onAddToPlaylistDialog
+                    onAddToPlaylist = onAddToPlaylistDialog,
+                    onOpenTrackDetails = onOpenTrackDetails
                 )
             } else {
                 HorizontalPager(
@@ -575,7 +579,8 @@ fun SamsungMusicDashboard(
                             onPlayList = onPlayList,
                             onToggleFavourite = onToggleFavourite,
                             onPlayNext = onPlayNext,
-                            onAddToPlaylist = onAddToPlaylistDialog
+                            onAddToPlaylist = onAddToPlaylistDialog,
+                            onOpenTrackDetails = onOpenTrackDetails
                         )
 
                         SamsungMusicTab.ALBUMS -> AlbumsTabPage(
@@ -1282,7 +1287,8 @@ private fun TracksTabPage(
     onPlayList: (List<MusicTrack>, Int, Boolean) -> Unit,
     onToggleFavourite: (MusicTrack) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
-    onAddToPlaylist: (MusicTrack) -> Unit
+    onAddToPlaylist: (MusicTrack) -> Unit,
+    onOpenTrackDetails: (MusicTrack) -> Unit
 ) {
     val listState = rememberLazyListState()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1360,7 +1366,8 @@ private fun TracksTabPage(
                     onClick = { onPlayTrack(track, tracks) },
                     onToggleFavourite = { onToggleFavourite(track) },
                     onPlayNext = { onPlayNext(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onTrackDetails = { onOpenTrackDetails(track) }
                 )
             }
         }
@@ -1382,7 +1389,8 @@ private fun SamsungCleanTrackRow(
     onClick: () -> Unit,
     onToggleFavourite: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToPlaylist: () -> Unit
+    onAddToPlaylist: () -> Unit,
+    onTrackDetails: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -1478,6 +1486,21 @@ private fun SamsungCleanTrackRow(
                                 menuExpanded = false
                                 onToggleFavourite()
                             }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.track_details)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onTrackDetails()
+                            },
+                            modifier = Modifier.testTag("track_menu_details_${track.title}")
                         )
                     }
                 }
@@ -1809,7 +1832,8 @@ private fun SearchResultsSheetBody(
     onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
     onToggleFavourite: (MusicTrack) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
-    onAddToPlaylist: (MusicTrack) -> Unit
+    onAddToPlaylist: (MusicTrack) -> Unit,
+    onOpenTrackDetails: (MusicTrack) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1847,7 +1871,8 @@ private fun SearchResultsSheetBody(
                     onClick = { onPlayTrack(track, filteredTracks) },
                     onToggleFavourite = { onToggleFavourite(track) },
                     onPlayNext = { onPlayNext(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onTrackDetails = { onOpenTrackDetails(track) }
                 )
             }
         }
@@ -1868,6 +1893,7 @@ private fun SamsungDetailView(
     onToggleFavourite: (MusicTrack) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
     onAddToPlaylist: (MusicTrack) -> Unit,
+    onOpenTrackDetails: (MusicTrack) -> Unit = {},
     onChangeCoverImage: (MusicTrack) -> Unit = {}
 ) {
     Column(
@@ -1977,7 +2003,8 @@ private fun SamsungDetailView(
                             onClick = { onPlayTrack(track, detail.tracks) },
                             onToggleFavourite = { onToggleFavourite(track) },
                             onPlayNext = { onPlayNext(track) },
-                            onAddToPlaylist = { onAddToPlaylist(track) }
+                            onAddToPlaylist = { onAddToPlaylist(track) },
+                            onTrackDetails = { onOpenTrackDetails(track) }
                         )
                     }
                 }

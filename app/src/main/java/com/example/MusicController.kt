@@ -76,7 +76,24 @@ class MusicController(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            updatePositionPolling(isPlaying)
+            val player = mediaController
+            if (player != null) {
+                syncFromPlayer(player)
+            } else {
+                updatePositionPolling(isPlaying)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            mediaController?.let { syncFromPlayer(it) }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            mediaController?.let { syncFromPlayer(it) }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -126,6 +143,19 @@ class MusicController(
     fun updateTrackCatalog(tracks: List<MusicTrack>) {
         trackCatalogById = tracks.associateBy { it.contentUri.toString() }
         mediaController?.let { syncFromPlayer(it) }
+    }
+
+    /**
+     * Immediately refreshes position, duration, and playback state from the live MediaController
+     * and ensures progress polling is active (e.g., when expanding the Full Player).
+     */
+    fun refreshState() {
+        val controller = mediaController
+        if (controller != null) {
+            syncFromPlayer(controller)
+        } else {
+            connect()
+        }
     }
 
     fun playTracks(tracks: List<MusicTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
@@ -409,7 +439,7 @@ class MusicController(
                             artist = meta.artist?.toString() ?: "Unknown Artist",
                             album = meta.albumTitle?.toString() ?: "Single",
                             albumId = -1L,
-                            genre = "Local Audio",
+                            genre = com.example.data.GenreNormalizer.UNKNOWN_GENRE,
                             folderName = "Music",
                             folderPath = "/Music",
                             durationMs = player.duration.takeIf { it > 0L && i == player.currentMediaItemIndex } ?: 0L,
@@ -427,8 +457,9 @@ class MusicController(
 
         val currentIdx = player.currentMediaItemIndex.takeIf { it in resolvedQueue.indices } ?: -1
         val currentTrack = if (currentIdx >= 0) resolvedQueue[currentIdx] else null
-        val duration = player.duration.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
-        val position = player.currentPosition.coerceIn(0L, duration.coerceAtLeast(1L))
+        val duration = player.duration.takeIf { it > 0L } ?: currentTrack?.durationMs?.takeIf { it > 0L } ?: 0L
+        val rawPosition = player.currentPosition.coerceAtLeast(0L)
+        val position = if (duration > 0L) rawPosition.coerceAtMost(duration) else rawPosition
 
         _state.update { prev ->
             prev.copy(
@@ -445,6 +476,14 @@ class MusicController(
                 isConnected = true
             )
         }
+        updatePositionPolling(shouldPollPosition(player))
+    }
+
+    private fun shouldPollPosition(player: Player): Boolean {
+        return player.isPlaying ||
+            (player.playWhenReady &&
+                player.playbackState != Player.STATE_ENDED &&
+                player.playbackState != Player.STATE_IDLE)
     }
 
     private fun notifyCurrentTrackPlayed() {
@@ -455,20 +494,34 @@ class MusicController(
         }
     }
 
-    private fun updatePositionPolling(isPlaying: Boolean) {
-        if (isPlaying) {
+    private fun updatePositionPolling(shouldPoll: Boolean) {
+        if (shouldPoll) {
             if (positionPollingJob?.isActive == true) return
             positionPollingJob = controllerScope.launch {
                 while (isActive) {
                     val player = mediaController ?: break
-                    if (!player.isPlaying) break
-                    val duration = player.duration.takeIf { it > 0L } ?: _state.value.durationMs
-                    val pos = player.currentPosition.coerceAtLeast(0L)
-                    _state.update {
-                        it.copy(
-                            positionMs = pos,
-                            durationMs = duration
-                        )
+                    if (!shouldPollPosition(player)) break
+                    val trackFallbackDuration = _state.value.currentTrack?.durationMs?.takeIf { it > 0L } ?: 0L
+                    val duration = player.duration.takeIf { it > 0L } ?: trackFallbackDuration
+                    val rawPos = player.currentPosition.coerceAtLeast(0L)
+                    val pos = if (duration > 0L) rawPos.coerceAtMost(duration) else rawPos
+                    val playing = player.isPlaying
+                    val pbState = player.playbackState
+                    _state.update { prev ->
+                        if (prev.positionMs == pos &&
+                            prev.durationMs == duration &&
+                            prev.isPlaying == playing &&
+                            prev.playbackState == pbState
+                        ) {
+                            prev
+                        } else {
+                            prev.copy(
+                                positionMs = pos,
+                                durationMs = duration,
+                                isPlaying = playing,
+                                playbackState = pbState
+                            )
+                        }
                     }
                     delay(POSITION_POLL_INTERVAL_MS)
                 }
@@ -498,6 +551,6 @@ class MusicController(
         private const val SKIP_DEBOUNCE_MS = 120L
         private const val DOUBLE_PREV_WINDOW_MS = 1500L
         private const val RESTART_THRESHOLD_MS = 3000L
-        private const val POSITION_POLL_INTERVAL_MS = 350L
+        private const val POSITION_POLL_INTERVAL_MS = 250L
     }
 }

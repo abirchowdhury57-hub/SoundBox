@@ -218,10 +218,13 @@ fun TrackDetailsDialog(
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val resolvedGenre = fileDetails?.genre
+                    ?: com.example.data.GenreNormalizer.normalize(track.genre)
+                    ?: com.example.data.GenreNormalizer.UNKNOWN_GENRE
                 DetailRow("Title", track.title)
                 DetailRow("Artist", track.artist)
                 DetailRow("Album", track.album)
-                DetailRow("Genre", track.genre)
+                DetailRow("Genre", resolvedGenre)
                 DetailRow("Duration", formatDuration(track.durationMs))
                 DetailRow("Format", formatText)
                 DetailRow("File size", fileDetails?.fileSizeLabel ?: "Loading…")

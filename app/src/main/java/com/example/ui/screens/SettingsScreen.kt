@@ -40,6 +40,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,13 +49,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.LockScreenPlayerActivity
 import com.example.R
 import com.example.data.SoundboxSettings
 import com.example.data.formatDuration
@@ -98,6 +104,21 @@ fun SettingsScreen(
     onOpenThemePicker: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canShowOverLockScreen by remember {
+        mutableStateOf(LockScreenPlayerActivity.canLaunchOverLockScreenReliably(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canShowOverLockScreen = LockScreenPlayerActivity.canLaunchOverLockScreenReliably(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var manageTabsExpanded by remember { mutableStateOf(false) }
     var songFilterExpanded by remember { mutableStateOf(false) }
@@ -314,6 +335,26 @@ fun SettingsScreen(
                                     highlightValue = true,
                                     onClick = onPreviewLockScreenPlayer,
                                     modifier = Modifier.testTag("settings_ttpod_lock_screen_preview")
+                                )
+                                SettingsDivider()
+                                SettingsNavigationRow(
+                                    title = stringResource(R.string.setting_ttpod_overlay_permission),
+                                    value = if (canShowOverLockScreen) {
+                                        "Allowed • Opens every time screen wakes"
+                                    } else {
+                                        "Tap to allow 'Display over other apps' on Android 10+"
+                                    },
+                                    highlightValue = !canShowOverLockScreen,
+                                    onClick = { LockScreenPlayerActivity.openOverlayPermissionSettings(context) },
+                                    modifier = Modifier.testTag("settings_ttpod_overlay_permission")
+                                )
+                                SettingsDivider()
+                                SettingsNavigationRow(
+                                    title = stringResource(R.string.setting_ttpod_oem_lock_permission),
+                                    value = "Allow 'Show on lock screen' & background pop-ups",
+                                    highlightValue = false,
+                                    onClick = { LockScreenPlayerActivity.openLockScreenPermissionSettings(context) },
+                                    modifier = Modifier.testTag("settings_ttpod_oem_lock_permission")
                                 )
                             }
                         }

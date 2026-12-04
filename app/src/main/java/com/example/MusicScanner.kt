@@ -2,24 +2,137 @@ package com.example
 
 import android.content.ContentUris
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.provider.MediaStore
+import com.example.data.GenreNormalizer
 import com.example.data.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Strictly offline MediaStore scanner for local audio files stored on the device.
+ * Resolves real track genres via MediaStore.Audio.Media.GENRE (API 30+),
+ * MediaStore.Audio.Genres.Members mapping, and an off-main-thread MediaMetadataRetriever fallback.
  */
 class MusicScanner(private val context: Context) {
+
+    private val embeddedGenreCache = ConcurrentHashMap<String, String>()
 
     suspend fun scanDeviceMusic(): List<MusicTrack> = withContext(Dispatchers.IO) {
         queryMediaStoreAudio().distinctBy { it.contentUri.toString() }
     }
 
+    /**
+     * Reads embedded METADATA_KEY_GENRE via MediaMetadataRetriever on Dispatchers.IO for any
+     * tracks whose MediaStore rows did not include a genre. Results are cached in memory so
+     * subsequent rescans stay instant.
+     */
+    suspend fun enrichMissingGenres(tracks: List<MusicTrack>): List<MusicTrack> =
+        withContext(Dispatchers.IO) {
+            val missing = tracks.filter {
+                it.genre == GenreNormalizer.UNKNOWN_GENRE && !embeddedGenreCache.containsKey(it.id)
+            }
+            if (missing.isEmpty()) return@withContext tracks
+
+            var changed = false
+            val appCtx = context.applicationContext
+            for (track in missing) {
+                val extracted = extractEmbeddedGenre(appCtx, track)
+                val resolved = extracted ?: GenreNormalizer.UNKNOWN_GENRE
+                embeddedGenreCache[track.id] = resolved
+                if (resolved != GenreNormalizer.UNKNOWN_GENRE) {
+                    changed = true
+                }
+            }
+            if (!changed) return@withContext tracks
+
+            tracks.map { track ->
+                if (track.genre == GenreNormalizer.UNKNOWN_GENRE) {
+                    val cached = embeddedGenreCache[track.id]
+                    if (cached != null && cached != GenreNormalizer.UNKNOWN_GENRE) {
+                        track.copy(genre = cached)
+                    } else {
+                        track
+                    }
+                } else {
+                    track
+                }
+            }
+        }
+
+    private fun extractEmbeddedGenre(appContext: Context, track: MusicTrack): String? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(appContext, track.contentUri)
+            GenreNormalizer.normalize(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /**
+     * Builds a map of MediaStore audio _ID -> normalized genre name from MediaStore.Audio.Genres.
+     * Works across all Android versions including devices where Media.GENRE is blank or unsupported.
+     */
+    private fun queryMediaStoreGenresMap(): Map<Long, String> {
+        val result = HashMap<Long, String>()
+        val genresUri = MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
+        val genreProjection = arrayOf(
+            MediaStore.Audio.Genres._ID,
+            MediaStore.Audio.Genres.NAME
+        )
+        runCatching {
+            context.contentResolver.query(
+                genresUri,
+                genreProjection,
+                null,
+                null,
+                null
+            )?.use { genresCursor ->
+                val genreIdCol = genresCursor.getColumnIndex(MediaStore.Audio.Genres._ID)
+                val genreNameCol = genresCursor.getColumnIndex(MediaStore.Audio.Genres.NAME)
+                if (genreIdCol < 0 || genreNameCol < 0) return@use
+
+                val memberProjection = arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID)
+                while (genresCursor.moveToNext()) {
+                    val genreId = genresCursor.getLong(genreIdCol)
+                    val normalizedName = GenreNormalizer.normalize(genresCursor.getString(genreNameCol))
+                        ?: continue
+                    val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                    runCatching {
+                        context.contentResolver.query(
+                            membersUri,
+                            memberProjection,
+                            null,
+                            null,
+                            null
+                        )?.use { membersCursor ->
+                            val audioIdCol = membersCursor.getColumnIndex(MediaStore.Audio.Genres.Members.AUDIO_ID)
+                            if (audioIdCol < 0) return@use
+                            while (membersCursor.moveToNext()) {
+                                val audioId = membersCursor.getLong(audioIdCol)
+                                if (audioId > 0L && !result.containsKey(audioId)) {
+                                    result[audioId] = normalizedName
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
     private fun queryMediaStoreAudio(): List<MusicTrack> {
         val tracks = mutableListOf<MusicTrack>()
+        val genresByAudioId = queryMediaStoreGenresMap()
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
@@ -88,16 +201,20 @@ class MusicScanner(private val context: Context) {
                     val relPath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                     val (folderName, folderPath) = extractFolderInfo(rawPath, relPath)
 
-                    val rawGenre = if (genreCol >= 0) cursor.getString(genreCol) else null
-                    val genre = rawGenre?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Local Audio"
-
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         mediaId
                     )
+                    val idStr = contentUri.toString()
+
+                    val rawMediaGenre = if (genreCol >= 0) cursor.getString(genreCol) else null
+                    val genre = GenreNormalizer.normalize(rawMediaGenre)
+                        ?: genresByAudioId[mediaId]
+                        ?: embeddedGenreCache[idStr]?.takeIf { it != GenreNormalizer.UNKNOWN_GENRE }
+                        ?: GenreNormalizer.UNKNOWN_GENRE
 
                     tracks += MusicTrack(
-                        id = contentUri.toString(),
+                        id = idStr,
                         title = title,
                         artist = artist,
                         album = album,

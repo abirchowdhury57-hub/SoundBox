@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
@@ -205,8 +204,8 @@ fun SamsungPlayerSheet(
     onOpenPlaybackSpeed: () -> Unit = {},
     onOpenTrackDetails: (MusicTrack) -> Unit = {},
     onOpenSetAs: (MusicTrack) -> Unit = {},
-    onChangeCoverImage: (MusicTrack) -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onRefreshPlaybackState: () -> Unit = {}
 ) {
     val track = chromeState.currentTrack ?: return
     val scope = rememberCoroutineScope()
@@ -238,14 +237,22 @@ fun SamsungPlayerSheet(
     val latestOnExpandedChange by rememberUpdatedState(onExpandedChange)
     val latestOnNext by rememberUpdatedState(onNext)
     val latestOnPrevious by rememberUpdatedState(onPrevious)
+    val latestOnRefreshPlaybackState by rememberUpdatedState(onRefreshPlaybackState)
 
     LaunchedEffect(isExpanded) {
+        if (isExpanded) {
+            latestOnRefreshPlaybackState()
+        }
         if (!isDraggingSheet) {
             val target = if (isExpanded) 1f else 0f
             if (abs(expandProgress.value - target) > 0.001f) {
                 expandProgress.animateTo(target, animationSpec = OneUiSheetSpring)
             }
         }
+    }
+
+    LaunchedEffect(track.id) {
+        latestOnRefreshPlaybackState()
     }
 
     val showFullPlayerLayer by remember {
@@ -416,7 +423,6 @@ fun SamsungPlayerSheet(
                     onOpenPlaybackSpeed = onOpenPlaybackSpeed,
                     onOpenTrackDetails = onOpenTrackDetails,
                     onOpenSetAs = onOpenSetAs,
-                    onChangeCoverImage = onChangeCoverImage,
                     onOpenSettings = onOpenSettings,
                     onVerticalDragStart = { beginSheetDrag() },
                     onVerticalDragDelta = { dragAmountY ->
@@ -817,7 +823,6 @@ private fun FullPlayerContent(
     onOpenPlaybackSpeed: () -> Unit,
     onOpenTrackDetails: (MusicTrack) -> Unit,
     onOpenSetAs: (MusicTrack) -> Unit,
-    onChangeCoverImage: (MusicTrack) -> Unit,
     onOpenSettings: () -> Unit,
     onVerticalDragStart: () -> Unit,
     onVerticalDragDelta: (Float) -> Unit,
@@ -1025,21 +1030,6 @@ private fun FullPlayerContent(
                                         onOpenTrackDetails(track)
                                     },
                                     modifier = Modifier.testTag("full_player_menu_track_details")
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.change_cover_image)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Image,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        onChangeCoverImage(track)
-                                    },
-                                    modifier = Modifier.testTag("full_player_menu_change_cover")
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.set_as)) },
@@ -1391,16 +1381,19 @@ private fun FullPlayerSeekbar(
     onSeekTo: (Long) -> Unit,
     onOpenSleepTimer: () -> Unit
 ) {
-    val positionMsFlow = remember(playbackStateFlow) {
-        playbackStateFlow.map { it.positionMs }.distinctUntilChanged()
+    val timingFlow = remember(playbackStateFlow) {
+        playbackStateFlow.map { it.positionMs to it.durationMs }.distinctUntilChanged()
     }
-    val positionMs by positionMsFlow.collectAsStateWithLifecycle(
-        initialValue = playbackStateFlow.value.positionMs
+    val timing by timingFlow.collectAsStateWithLifecycle(
+        initialValue = playbackStateFlow.value.positionMs to playbackStateFlow.value.durationMs
     )
+    val positionMs = timing.first
+    val resolvedDurationMs = timing.second.takeIf { it > 0L } ?: durationMs
+
     var isScrubbing by remember(trackId) { mutableStateOf(false) }
     var scrubFraction by remember(trackId) { mutableFloatStateOf(0f) }
 
-    val safeDurationMs = durationMs.coerceAtLeast(1L)
+    val safeDurationMs = resolvedDurationMs.coerceAtLeast(1L)
     val liveFraction = (positionMs.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
     val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
     val displayedPositionMs = if (isScrubbing) {
@@ -1408,7 +1401,7 @@ private fun FullPlayerSeekbar(
     } else {
         positionMs
     }
-    val formattedDuration = remember(durationMs) { formatDuration(durationMs) }
+    val formattedDuration = remember(resolvedDurationMs) { formatDuration(resolvedDurationMs) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Slider(

@@ -2,10 +2,12 @@ package com.example
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -14,6 +16,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
@@ -82,16 +85,21 @@ class MusicPlaybackService : MediaSessionService() {
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var fadeInJob: Job? = null
+    private var screenStateReceiver: BroadcastReceiver? = null
+    private var lastScreenOnLaunchElapsedMs: Long = 0L
+    private var lastScreenOffLaunchElapsedMs: Long = 0L
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             persistCurrentStateSnapshot()
             triggerIncomingCrossfadeIfNeeded()
+            prewarmCurrentLockScreenArtwork()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 startOrStopCrossfadeMonitor()
+                prewarmCurrentLockScreenArtwork()
             } else {
                 stopCrossfadeMonitor(resetVolume = true)
                 persistCurrentStateSnapshot()
@@ -230,7 +238,7 @@ class MusicPlaybackService : MediaSessionService() {
             .build()
 
         observeOfflinePlaybackSettings()
-        LockScreenPlayerManager.attach(applicationContext) { exoPlayerInstance?.isPlaying == true }
+        registerScreenStateReceiver()
 
         _diagnostics.value = ServiceDiagnostics(
             isServiceRunning = true,
@@ -362,7 +370,7 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        LockScreenPlayerManager.detach()
+        unregisterScreenStateReceiver()
         stopCrossfadeMonitor(resetVolume = true)
         persistCurrentStateSnapshot()
         AudioEqualizerManager.detach()
@@ -427,7 +435,104 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun prewarmCurrentLockScreenArtwork() {
+        if (!PlaybackSettingsBridge.settings.value.ttPodLockScreenEnabled) return
+        val item = exoPlayerInstance?.currentMediaItem ?: return
+        val artworkUri = item.mediaMetadata.artworkUri
+        val fallbackUri = item.localConfiguration?.uri
+            ?: item.mediaId.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        serviceScope.launch {
+            runCatching {
+                LockScreenPlayerActivity.prewarmBlurredArtwork(
+                    context = applicationContext,
+                    artworkUri = artworkUri,
+                    fallbackAudioUri = fallbackUri
+                )
+            }
+        }
+    }
+
+    private fun launchLockScreenPlayerIfPlaying() {
+        if (!PlaybackSettingsBridge.settings.value.ttPodLockScreenEnabled) return
+        val player = exoPlayerInstance ?: return
+        val isActivelyPlaying = player.isPlaying ||
+            (player.playWhenReady &&
+                player.playbackState != Player.STATE_ENDED &&
+                player.playbackState != Player.STATE_IDLE)
+        if (!isActivelyPlaying) return
+
+        val item = player.currentMediaItem
+        val meta = item?.mediaMetadata
+        val fallbackUri = item?.localConfiguration?.uri
+            ?: item?.mediaId?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+        LockScreenPlayerActivity.launchOverLockScreen(
+            context = this@MusicPlaybackService,
+            title = meta?.title?.toString(),
+            artist = meta?.artist?.toString(),
+            artworkUri = meta?.artworkUri,
+            fallbackAudioUri = fallbackUri,
+            isPlaying = player.isPlaying || player.playWhenReady
+        )
+    }
+
+    private fun registerScreenStateReceiver() {
+        if (screenStateReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val now = SystemClock.elapsedRealtime()
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        // Reset screen-on debounce so the next wake is never skipped, and pre-launch
+                        // LockScreenPlayerActivity immediately while the screen turns off so it is
+                        // already drawn above Keyguard before the display wakes up.
+                        lastScreenOnLaunchElapsedMs = 0L
+                        if (now - lastScreenOffLaunchElapsedMs < SCREEN_LAUNCH_DEBOUNCE_MS) return
+                        lastScreenOffLaunchElapsedMs = now
+                        launchLockScreenPlayerIfPlaying()
+                    }
+
+                    Intent.ACTION_SCREEN_ON -> {
+                        lastScreenOffLaunchElapsedMs = 0L
+                        if (now - lastScreenOnLaunchElapsedMs < SCREEN_LAUNCH_DEBOUNCE_MS) return
+                        lastScreenOnLaunchElapsedMs = now
+                        launchLockScreenPlayerIfPlaying()
+                    }
+
+                    Intent.ACTION_USER_PRESENT -> {
+                        // Clear any lingering non-preview lock screen instance & reset debounces
+                        // so subsequent locks always start fresh and never get stuck.
+                        lastScreenOffLaunchElapsedMs = 0L
+                        lastScreenOnLaunchElapsedMs = 0L
+                        LockScreenPlayerActivity.dismissIfActiveOverLockScreen()
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            screenStateReceiver = receiver
+        }
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        val receiver = screenStateReceiver ?: return
+        screenStateReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
     companion object {
+        private const val SCREEN_LAUNCH_DEBOUNCE_MS = 250L
         private val _diagnostics = MutableStateFlow(ServiceDiagnostics())
         val diagnostics: StateFlow<ServiceDiagnostics> = _diagnostics.asStateFlow()
     }

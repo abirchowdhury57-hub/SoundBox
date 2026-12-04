@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Optional user-granted permission so MusicPlaybackService can reliably re-open the Lock Screen Player on repeated screen-on wakes on Android 10+ -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -46,10 +49,11 @@
             android:name=".LockScreenPlayerActivity"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:launchMode="singleInstance"
+            android:launchMode="singleTop"
             android:showWhenLocked="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.MyApplication" />
+            android:theme="@style/Theme.Soundbox.LockScreen"
+            android:turnScreenOn="false" />
 
         <!-- Hardened Media3 MediaSessionService for background & lock-screen playback -->
         <service
