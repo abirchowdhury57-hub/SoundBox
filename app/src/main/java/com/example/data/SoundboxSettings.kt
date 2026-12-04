@@ -16,10 +16,15 @@ data class SoundboxSettings(
     val lockScreenControlsEnabled: Boolean = true,
     val ttPodLockScreenEnabled: Boolean = true,
     val dontAllowDuplicateSongs: Boolean = true,
-    val hiddenTabs: Set<String> = emptySet()
+    val hiddenTabs: Set<String> = emptySet(),
+    val minDurationFilterSec: Int = 0,
+    val excludedFolders: Set<String> = emptySet()
 ) {
     val effectiveCrossfadeSec: Int
         get() = if (crossfadeEnabled) crossfadeDurationSec.coerceIn(0, 12) else 0
+
+    val hasActiveSongFilter: Boolean
+        get() = minDurationFilterSec > 0 || excludedFolders.isNotEmpty()
 }
 
 /**
@@ -36,6 +41,8 @@ object PlaybackSettingsBridge {
     private const val KEY_TTPOD_LOCK_SCREEN = "ttpod_lock_screen_enabled"
     private const val KEY_NO_DUPLICATES = "dont_allow_duplicate_songs"
     private const val KEY_HIDDEN_TABS = "hidden_tabs"
+    private const val KEY_MIN_DURATION_FILTER_SEC = "min_duration_filter_sec"
+    private const val KEY_EXCLUDED_FOLDERS = "excluded_folders"
 
     @Volatile
     private var initialized = false
@@ -58,7 +65,8 @@ object PlaybackSettingsBridge {
         val updated = transform(_settings.value).let { raw ->
             raw.copy(
                 crossfadeDurationSec = raw.crossfadeDurationSec.coerceIn(0, 12),
-                playbackSpeed = raw.playbackSpeed.coerceIn(0.5f, 2.0f)
+                playbackSpeed = raw.playbackSpeed.coerceIn(0.5f, 2.0f),
+                minDurationFilterSec = raw.minDurationFilterSec.coerceIn(0, 300)
             )
         }
         _settings.value = updated
@@ -71,6 +79,7 @@ object PlaybackSettingsBridge {
 
     private fun readFromPrefs(prefs: SharedPreferences): SoundboxSettings {
         val hidden = prefs.getStringSet(KEY_HIDDEN_TABS, emptySet())?.toSet().orEmpty()
+        val excluded = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet())?.toSet().orEmpty()
         return SoundboxSettings(
             crossfadeEnabled = prefs.getBoolean(KEY_CROSSFADE_ENABLED, false),
             crossfadeDurationSec = prefs.getInt(KEY_CROSSFADE_SEC, 5).coerceIn(0, 12),
@@ -79,7 +88,9 @@ object PlaybackSettingsBridge {
             lockScreenControlsEnabled = prefs.getBoolean(KEY_LOCK_SCREEN_CONTROLS, true),
             ttPodLockScreenEnabled = prefs.getBoolean(KEY_TTPOD_LOCK_SCREEN, true),
             dontAllowDuplicateSongs = prefs.getBoolean(KEY_NO_DUPLICATES, true),
-            hiddenTabs = hidden
+            hiddenTabs = hidden,
+            minDurationFilterSec = prefs.getInt(KEY_MIN_DURATION_FILTER_SEC, 0).coerceIn(0, 300),
+            excludedFolders = excluded
         )
     }
 
@@ -93,6 +104,8 @@ object PlaybackSettingsBridge {
             .putBoolean(KEY_TTPOD_LOCK_SCREEN, settings.ttPodLockScreenEnabled)
             .putBoolean(KEY_NO_DUPLICATES, settings.dontAllowDuplicateSongs)
             .putStringSet(KEY_HIDDEN_TABS, settings.hiddenTabs.toSet())
+            .putInt(KEY_MIN_DURATION_FILTER_SEC, settings.minDurationFilterSec)
+            .putStringSet(KEY_EXCLUDED_FOLDERS, settings.excludedFolders.toSet())
             .apply()
     }
 }

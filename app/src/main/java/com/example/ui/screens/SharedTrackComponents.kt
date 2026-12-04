@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
@@ -403,7 +402,6 @@ fun EmptyLibraryPromptCard(
     hasAudioPermission: Boolean,
     isScanning: Boolean,
     onRequestPermission: () -> Unit,
-    onLoadDemoTracks: () -> Unit,
     onRescan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -446,7 +444,7 @@ fun EmptyLibraryPromptCard(
                     text = if (!hasAudioPermission) {
                         stringResource(R.string.permission_audio_body)
                     } else {
-                        "Add MP3/FLAC/WAV files to device storage or generate local offline demo tracks to test background playback and playlists right away."
+                        "Add MP3, FLAC, WAV, or M4A audio files to your device storage and tap Rescan to build your offline library."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -454,53 +452,28 @@ fun EmptyLibraryPromptCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (!hasAudioPermission) {
-                Button(
-                    onClick = onRequestPermission,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("grant_audio_permission_button")
-                ) {
-                    Text(stringResource(R.string.permission_grant))
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onRescan,
-                    enabled = !isScanning,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("rescan_empty_button")
-                ) {
-                    Text("Rescan", color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-
+        if (!hasAudioPermission) {
             Button(
-                onClick = onLoadDemoTracks,
-                enabled = !isScanning,
+                onClick = onRequestPermission,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("load_demo_tracks_button")
+                    .fillMaxWidth()
+                    .testTag("grant_audio_permission_button")
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Bolt,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Demo Tracks")
+                Text(stringResource(R.string.permission_grant))
+            }
+        } else {
+            OutlinedButton(
+                onClick = onRescan,
+                enabled = !isScanning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rescan_empty_button")
+            ) {
+                Text("Rescan Local Music", color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

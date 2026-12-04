@@ -2,19 +2,15 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.AppDestination
 import com.example.AudioEqualizerManager
 import com.example.EqualizerUiState
 import com.example.MusicController
-import com.example.ui.theme.AppThemeMode
-import com.example.MusicPlaybackService
 import com.example.MusicScanner
 import com.example.PlaybackUiState
-import com.example.ServiceDiagnostics
-import android.net.Uri
 import com.example.data.AlbumGroup
 import com.example.data.AppDatabase
 import com.example.data.ArtistGroup
@@ -22,17 +18,15 @@ import com.example.data.CustomCoverManager
 import com.example.data.FolderGroup
 import com.example.data.GenreGroup
 import com.example.data.LibrarySortOrder
-import com.example.data.LibraryTab
 import com.example.data.MusicRepository
 import com.example.data.MusicTrack
 import com.example.data.PlaybackSettingsBridge
 import com.example.data.PlaylistUiModel
-import com.example.data.QaCheckEntity
-import com.example.data.QaStatus
 import com.example.data.SetAsResult
 import com.example.data.SetAsType
 import com.example.data.SoundboxSettings
 import com.example.data.TrackMetadataHelper
+import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -77,6 +71,13 @@ data class LibraryDetailFilter(
     val tracks: List<MusicTrack>
 )
 
+@Immutable
+data class FolderFilterOption(
+    val folderName: String,
+    val folderPath: String,
+    val trackCount: Int
+)
+
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val scanner = MusicScanner(application)
@@ -101,7 +102,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val playbackState: StateFlow<PlaybackUiState> = musicController.state
-    val serviceDiagnostics: StateFlow<ServiceDiagnostics> = MusicPlaybackService.diagnostics
     val equalizerState: StateFlow<EqualizerUiState> = AudioEqualizerManager.state
     val settings: StateFlow<SoundboxSettings> = PlaybackSettingsBridge.settings
 
@@ -109,7 +109,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _customCoverOverrides = MutableStateFlow<Map<String, Uri>>(emptyMap())
     val customCoverOverrides: StateFlow<Map<String, Uri>> = _customCoverOverrides.asStateFlow()
 
-    val allTracks: StateFlow<List<MusicTrack>> = combine(
+    private val allScannedTracksWithCovers: StateFlow<List<MusicTrack>> = combine(
         _rawScannedTracks,
         _customCoverOverrides
     ) { tracks, overrides ->
@@ -118,17 +118,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val allTracks: StateFlow<List<MusicTrack>> = combine(
+        allScannedTracksWithCovers,
+        settings
+    ) { tracks, currentSettings ->
+        val minMs = currentSettings.minDurationFilterSec * 1000L
+        val excluded = currentSettings.excludedFolders
+        if (minMs <= 0L && excluded.isEmpty()) {
+            tracks
+        } else {
+            tracks.filter { track ->
+                (minMs <= 0L || track.durationMs >= minMs) &&
+                    track.folderPath !in excluded
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val availableFolders: StateFlow<List<FolderFilterOption>> = allScannedTracksWithCovers
+        .map { tracks ->
+            tracks.groupBy { it.folderPath }
+                .map { (path, folderTracks) ->
+                    FolderFilterOption(
+                        folderName = folderTracks.firstOrNull()?.folderName ?: "Music",
+                        folderPath = path,
+                        trackCount = folderTracks.size
+                    )
+                }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.folderName })
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
-
-    private val _hasDemoTracks = MutableStateFlow(false)
-    val hasDemoTracks: StateFlow<Boolean> = _hasDemoTracks.asStateFlow()
-
-    private val _currentDestination = MutableStateFlow(AppDestination.HOME)
-    val currentDestination: StateFlow<AppDestination> = _currentDestination.asStateFlow()
-
-    private val _selectedLibraryTab = MutableStateFlow(LibraryTab.SONGS)
-    val selectedLibraryTab: StateFlow<LibraryTab> = _selectedLibraryTab.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -141,9 +165,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isSearchActive = MutableStateFlow(false)
     val isSearchActive: StateFlow<Boolean> = _isSearchActive.asStateFlow()
-
-    private val _isQaScreenOpen = MutableStateFlow(false)
-    val isQaScreenOpen: StateFlow<Boolean> = _isQaScreenOpen.asStateFlow()
 
     private val _sleepTimerState = MutableStateFlow(SleepTimerState())
     val sleepTimerState: StateFlow<SleepTimerState> = _sleepTimerState.asStateFlow()
@@ -320,7 +341,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val playlists: StateFlow<List<PlaylistUiModel>> = combine(
         repository.playlistsFlow,
         repository.playlistTracksFlow,
-        allTracks
+        allScannedTracksWithCovers
     ) { playlistEntities, trackLinks, tracks ->
         val trackByUri = tracks.associateBy { it.contentUri.toString() }
         val linksByPlaylist = trackLinks.groupBy { it.playlistId }
@@ -341,23 +362,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val qaChecklist: StateFlow<List<QaCheckEntity>> = repository.qaChecklistFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     init {
         PlaybackSettingsBridge.initialize(application)
         AudioEqualizerManager.initialize(application)
         musicController.connect()
         ensureSelectedTabVisible()
         viewModelScope.launch {
-            repository.ensureQaChecklistSeeded()
-        }
-        viewModelScope.launch {
-            val (overrides, hasDemo) = withContext(Dispatchers.IO) {
-                coverManager.loadCoverOverrides() to scanner.hasDemoTracksInstalled()
+            val overrides = withContext(Dispatchers.IO) {
+                coverManager.loadCoverOverrides()
             }
             _customCoverOverrides.value = overrides
-            _hasDemoTracks.value = hasDemo
             rescanLibrary(silent = true)
         }
     }
@@ -385,66 +399,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isScanning.value = true
             val scanned = scanner.scanDeviceMusic()
-            val hasDemo = withContext(Dispatchers.IO) { scanner.hasDemoTracksInstalled() }
             val resolvedTracks = withContext(Dispatchers.Default) {
                 applyCoverOverrides(scanned, _customCoverOverrides.value)
             }
             _rawScannedTracks.value = scanned
-            _hasDemoTracks.value = hasDemo
             musicController.updateTrackCatalog(resolvedTracks)
             _isScanning.value = false
             if (!silent) {
                 emitMessage("Library synced: ${scanned.size} local track${if (scanned.size == 1) "" else "s"}")
             }
         }
-    }
-
-    fun installOfflineDemoTracks() {
-        viewModelScope.launch {
-            _isScanning.value = true
-            val scanned = scanner.installOfflineDemoTracks()
-            val hasDemo = withContext(Dispatchers.IO) { scanner.hasDemoTracksInstalled() }
-            val resolvedTracks = withContext(Dispatchers.Default) {
-                applyCoverOverrides(scanned, _customCoverOverrides.value)
-            }
-            _rawScannedTracks.value = scanned
-            _hasDemoTracks.value = hasDemo
-            musicController.updateTrackCatalog(resolvedTracks)
-            _isScanning.value = false
-            emitMessage("Offline demo tracks ready (${scanned.size} tracks)")
-        }
-    }
-
-    fun clearOfflineDemoTracks() {
-        viewModelScope.launch {
-            _isScanning.value = true
-            val scanned = scanner.clearOfflineDemoTracks()
-            val hasDemo = withContext(Dispatchers.IO) { scanner.hasDemoTracksInstalled() }
-            val resolvedTracks = withContext(Dispatchers.Default) {
-                applyCoverOverrides(scanned, _customCoverOverrides.value)
-            }
-            _rawScannedTracks.value = scanned
-            _hasDemoTracks.value = hasDemo
-            musicController.updateTrackCatalog(resolvedTracks)
-            _isScanning.value = false
-            emitMessage("Removed offline demo tracks")
-        }
-    }
-
-    fun selectDestination(destination: AppDestination) {
-        _currentDestination.value = destination
-        if (destination != AppDestination.LIBRARY) {
-            _activeLibraryDetail.value = null
-        }
-        if (destination != AppDestination.PLAYLISTS) {
-            _selectedPlaylistId.value = null
-        }
-    }
-
-    fun openLibraryTab(tab: LibraryTab) {
-        _selectedLibraryTab.value = tab
-        _activeLibraryDetail.value = null
-        _currentDestination.value = AppDestination.LIBRARY
     }
 
     fun updateSearchQuery(query: String) {
@@ -486,14 +450,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSearch() {
         _isSearchActive.value = false
         _searchQuery.value = ""
-    }
-
-    fun openQaScreen() {
-        _isQaScreenOpen.value = true
-    }
-
-    fun closeQaScreen() {
-        _isQaScreenOpen.value = false
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
@@ -598,6 +554,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val nextHidden = if (visible) currentHidden - tab.name else currentHidden + tab.name
         PlaybackSettingsBridge.update(getApplication()) { it.copy(hiddenTabs = nextHidden) }
         ensureSelectedTabVisible()
+    }
+
+    fun setMinDurationFilterSec(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 300)
+        PlaybackSettingsBridge.update(getApplication()) { it.copy(minDurationFilterSec = clamped) }
+        val label = if (clamped == 0) "Off" else "minimum ${clamped}s"
+        emitMessage("Song duration filter: $label")
+    }
+
+    fun setFolderExcluded(folderPath: String, excluded: Boolean) {
+        val current = settings.value.excludedFolders
+        val next = if (excluded) current + folderPath else current - folderPath
+        PlaybackSettingsBridge.update(getApplication()) { it.copy(excludedFolders = next) }
+    }
+
+    fun resetSongFilter() {
+        PlaybackSettingsBridge.update(getApplication()) {
+            it.copy(minDurationFilterSec = 0, excludedFolders = emptySet())
+        }
+        emitMessage("Song filter reset")
     }
 
     fun hasCustomCover(track: MusicTrack): Boolean =
@@ -794,45 +770,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun moveTrackInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {
         viewModelScope.launch {
             repository.moveTrackInPlaylist(playlistId, fromIndex, toIndex)
-        }
-    }
-
-    // Phase 1 QA Checklist
-    fun cycleQaStatus(item: QaCheckEntity) {
-        val current = runCatching { QaStatus.valueOf(item.status) }.getOrDefault(QaStatus.UNTESTED)
-        val next = when (current) {
-            QaStatus.UNTESTED -> QaStatus.PASSED
-            QaStatus.PASSED -> QaStatus.FAILED
-            QaStatus.FAILED -> QaStatus.UNTESTED
-        }
-        viewModelScope.launch {
-            repository.updateQaStatus(item.id, next)
-        }
-    }
-
-    fun setQaStatus(itemId: String, status: QaStatus) {
-        viewModelScope.launch {
-            repository.updateQaStatus(itemId, status)
-        }
-    }
-
-    fun saveQaNotes(itemId: String, notes: String) {
-        viewModelScope.launch {
-            repository.updateQaNotes(itemId, notes.trim())
-            emitMessage("Saved QA note")
-        }
-    }
-
-    fun resetQaChecklist() {
-        viewModelScope.launch {
-            repository.resetQaChecklist()
-            emitMessage("QA checklist reset")
-        }
-    }
-
-    fun runRapidSkipStressTest() {
-        musicController.runRapidSkipStressTest { summary ->
-            emitMessage(summary)
         }
     }
 

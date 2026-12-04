@@ -26,7 +26,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +62,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,7 +82,9 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -104,6 +109,7 @@ import com.example.ui.theme.AppThemeMode
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -115,12 +121,15 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 private val LockBgBlack = Color(0xFF000000)
-private val LockRingSurface = Color(0x88101014)
+private val LockRingGlassCenter = Color(0x1CFFFFFF)
+private val LockRingGlassEdge = Color(0x0AFFFFFF)
 private val LockGoldPrimary = Color(0xFFF5A623)
 private val LockGoldBright = Color(0xFFFFB300)
 private val LockTextPrimary = Color(0xFFF8F8FA)
 private val LockTextSecondary = Color(0xFFD0D0D6)
-private val LockCueInactive = Color(0xFFD8D8DE)
+private val LockCueInactive = Color(0xFFE6E6EC)
+
+private const val HUB_AUTO_HIDE_DELAY_MS = 5000L
 
 private val HubSnapSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -139,17 +148,18 @@ private data class LockScreenUiState(
     val fallbackAudioUri: Uri? = null,
     val isPlaying: Boolean = false,
     val timeText: String = "",
-    val dateText: String = ""
+    val dateText: String = "",
+    val wakeSequence: Int = 0
 )
 
 /**
  * Off-main-thread lightly blurred background artwork cache.
- * Computes a very subtle blur (~6-8dp equivalent on screen) once per track at 480px on Dispatchers.IO
- * so portraits, faces, and cover details stay clearly recognizable while Compose renders at 60-120fps.
+ * Computes a subtle shadow-soft blur once per track at 480px on Dispatchers.IO so uncropped
+ * portraits and cover details stay clearly recognizable while Compose renders at 60-120fps.
  */
 private object BlurredLockArtworkCache {
     private const val SAMPLE_DIM_PX = 480
-    private const val BLUR_RADIUS = 2
+    private const val BLUR_RADIUS = 3
     private const val BLUR_PASSES = 2
     private const val DEFAULT_KEY = "__default_soundbox_artwork__"
 
@@ -484,6 +494,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshClock()
+        uiState.update { it.copy(wakeSequence = it.wakeSequence + 1) }
         mediaController?.let { syncFromPlayer(it) }
     }
 
@@ -757,18 +768,48 @@ private fun TtPodLockScreenContent(
         fallbackAudioUri = state.fallbackAudioUri
     )
 
+    // Hidden initially on screen-on; smoothly fades in on any touch and auto-hides after inactivity
+    var isHubVisible by remember(state.wakeSequence) { mutableStateOf(false) }
+    var isHubDragging by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+
+    val hubAlpha by animateFloatAsState(
+        targetValue = if (isHubVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isHubVisible) 240 else 360),
+        label = "ttpod_hub_alpha"
+    )
+
+    LaunchedEffect(isHubVisible, interactionTick, isHubDragging) {
+        if (isHubVisible && !isHubDragging) {
+            delay(HUB_AUTO_HIDE_DELAY_MS)
+            isHubVisible = false
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LockBgBlack)
+            .pointerInput(state.wakeSequence) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed }) {
+                            isHubVisible = true
+                            interactionTick++
+                        }
+                    }
+                }
+            }
             .testTag("ttpod_lockscreen_root")
     ) {
-        // 1. Full-Screen Pre-Blurred Album Art Background (cached off-main-thread, 0 per-frame blur cost)
+        // 1. Uncropped Full-Aspect Blurred Album Art Background (ContentScale.Fit over pitch black)
         if (blurredArtwork != null) {
             Image(
                 bitmap = blurredArtwork,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                alignment = Alignment.Center,
+                contentScale = ContentScale.Fit,
                 filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
@@ -789,7 +830,7 @@ private fun TtPodLockScreenContent(
                     )
                     val goldHubGlow = Brush.radialGradient(
                         colors = listOf(LockGoldPrimary.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.77f),
+                        center = Offset(size.width * 0.5f, size.height * 0.72f),
                         radius = size.minDimension * 0.56f
                     )
                     onDrawBehind {
@@ -893,9 +934,16 @@ private fun TtPodLockScreenContent(
                 )
             }
 
-            // TTPod-Style 4-Way Circular Drag/Swipe Hub (clean empty center)
+            // Elevated, Transparent Glass 4-Way Circular Control Hub (fades in on touch)
             TtPodFourWayHub(
                 isPlaying = state.isPlaying,
+                hubAlpha = hubAlpha,
+                isInteractive = isHubVisible && hubAlpha > 0.40f,
+                onDragActiveChange = { dragging ->
+                    isHubDragging = dragging
+                    interactionTick++
+                },
+                onUserInteraction = { interactionTick++ },
                 onSwipeLeftPrevious = onPrevious,
                 onSwipeRightNext = onNext,
                 onSwipeUpUnlock = onUnlock,
@@ -908,6 +956,10 @@ private fun TtPodLockScreenContent(
 @Composable
 private fun TtPodFourWayHub(
     isPlaying: Boolean,
+    hubAlpha: Float,
+    isInteractive: Boolean,
+    onDragActiveChange: (Boolean) -> Unit,
+    onUserInteraction: () -> Unit,
     onSwipeLeftPrevious: () -> Unit,
     onSwipeRightNext: () -> Unit,
     onSwipeUpUnlock: () -> Unit,
@@ -930,6 +982,9 @@ private fun TtPodFourWayHub(
     fun currentOffsetX(): Float = if (isDragging) dragX else animX.value
     fun currentOffsetY(): Float = if (isDragging) dragY else animY.value
 
+    val latestInteractive by rememberUpdatedState(isInteractive)
+    val latestDragActive by rememberUpdatedState(onDragActiveChange)
+    val latestInteraction by rememberUpdatedState(onUserInteraction)
     val latestPrev by rememberUpdatedState(onSwipeLeftPrevious)
     val latestNext by rememberUpdatedState(onSwipeRightNext)
     val latestUnlock by rememberUpdatedState(onSwipeUpUnlock)
@@ -955,7 +1010,14 @@ private fun TtPodFourWayHub(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(bottom = 12.dp)
+        modifier = Modifier
+            .padding(bottom = 52.dp)
+            .graphicsLayer {
+                alpha = hubAlpha
+                val s = 0.93f + 0.07f * hubAlpha
+                scaleX = s
+                scaleY = s
+            }
     ) {
         Box(
             modifier = Modifier
@@ -964,15 +1026,18 @@ private fun TtPodFourWayHub(
                 .pointerInput(maxDragRadiusPx, triggerThresholdPx) {
                     detectDragGestures(
                         onDragStart = {
+                            if (!latestInteractive) return@detectDragGestures
                             dragX = animX.value
                             dragY = animY.value
                             isDragging = true
+                            latestDragActive(true)
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 animX.stop()
                                 animY.stop()
                             }
                         },
                         onDrag = { change, dragAmount ->
+                            if (!isDragging) return@detectDragGestures
                             change.consume()
                             val nextX = dragX + dragAmount.x
                             val nextY = dragY + dragAmount.y
@@ -994,10 +1059,12 @@ private fun TtPodFourWayHub(
                             }
                         },
                         onDragEnd = {
+                            if (!isDragging) return@detectDragGestures
                             val triggered = resolveDirection(dragX, dragY)
                             val releaseX = dragX
                             val releaseY = dragY
                             armedDirection = HubDirection.NONE
+                            latestDragActive(false)
 
                             when (triggered) {
                                 HubDirection.LEFT -> latestPrev()
@@ -1016,9 +1083,11 @@ private fun TtPodFourWayHub(
                             }
                         },
                         onDragCancel = {
+                            if (!isDragging) return@detectDragGestures
                             val releaseX = dragX
                             val releaseY = dragY
                             armedDirection = HubDirection.NONE
+                            latestDragActive(false)
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 animX.snapTo(releaseX)
                                 animY.snapTo(releaseY)
@@ -1032,20 +1101,29 @@ private fun TtPodFourWayHub(
                 .testTag("ttpod_4way_hub"),
             contentAlignment = Alignment.Center
         ) {
-            // Translucent dark ring, warm gold rim, clean empty center, and live directional highlight arc
+            // Transparent glass-like ring with warm gold rim, clean empty center, and live directional arc
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 1.5.dp.toPx()
+                val strokePx = 1.75.dp.toPx()
                 val arcStrokePx = 3.5.dp.toPx()
                 val radius = (size.minDimension / 2f) - strokePx
+                val center = Offset(size.width / 2f, size.height / 2f)
 
-                drawCircle(color = LockRingSurface, radius = radius)
                 drawCircle(
-                    color = LockGoldPrimary.copy(alpha = 0.42f),
+                    brush = Brush.radialGradient(
+                        colors = listOf(LockRingGlassCenter, LockRingGlassEdge),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+                drawCircle(
+                    color = LockGoldPrimary.copy(alpha = 0.65f),
                     radius = radius,
                     style = Stroke(width = strokePx)
                 )
                 drawCircle(
-                    color = LockGoldPrimary.copy(alpha = 0.16f),
+                    color = LockGoldPrimary.copy(alpha = 0.22f),
                     radius = radius * 0.46f,
                     style = Stroke(width = 1.dp.toPx())
                 )
@@ -1062,7 +1140,7 @@ private fun TtPodFourWayHub(
                     }
                     val arcInset = arcStrokePx * 0.75f
                     drawArc(
-                        color = LockGoldBright.copy(alpha = (0.30f + dragFraction * 0.70f).coerceIn(0f, 1f)),
+                        color = LockGoldBright.copy(alpha = (0.35f + dragFraction * 0.65f).coerceIn(0f, 1f)),
                         startAngle = startAngle,
                         sweepAngle = 70f,
                         useCenter = false,
@@ -1070,7 +1148,7 @@ private fun TtPodFourWayHub(
                         size = Size(size.width - arcInset * 2f, size.height - arcInset * 2f),
                         style = Stroke(width = arcStrokePx, cap = StrokeCap.Round)
                     )
-                    // Subtle warm-gold radial indicator following drag vector inside the ring without any center button
+                    // Subtle warm-gold radial indicator following drag vector inside the glass ring
                     val glowCenter = Offset(
                         x = (size.width / 2f) + ox * 0.65f,
                         y = (size.height / 2f) + oy * 0.65f
@@ -1078,7 +1156,7 @@ private fun TtPodFourWayHub(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                LockGoldBright.copy(alpha = 0.24f * dragFraction),
+                                LockGoldBright.copy(alpha = 0.26f * dragFraction),
                                 Color.Transparent
                             ),
                             center = glowCenter,
@@ -1092,7 +1170,11 @@ private fun TtPodFourWayHub(
 
             // UP: Unlock cue
             IconButton(
-                onClick = onSwipeUpUnlock,
+                enabled = isInteractive,
+                onClick = {
+                    latestInteraction()
+                    onSwipeUpUnlock()
+                },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 8.dp)
@@ -1109,7 +1191,11 @@ private fun TtPodFourWayHub(
 
             // DOWN: Play / Pause cue
             IconButton(
-                onClick = onSwipeDownPlayPause,
+                enabled = isInteractive,
+                onClick = {
+                    latestInteraction()
+                    onSwipeDownPlayPause()
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp)
@@ -1126,7 +1212,11 @@ private fun TtPodFourWayHub(
 
             // LEFT: Previous cue
             IconButton(
-                onClick = onSwipeLeftPrevious,
+                enabled = isInteractive,
+                onClick = {
+                    latestInteraction()
+                    onSwipeLeftPrevious()
+                },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 8.dp)
@@ -1143,7 +1233,11 @@ private fun TtPodFourWayHub(
 
             // RIGHT: Next cue
             IconButton(
-                onClick = onSwipeRightNext,
+                enabled = isInteractive,
+                onClick = {
+                    latestInteraction()
+                    onSwipeRightNext()
+                },
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 8.dp)

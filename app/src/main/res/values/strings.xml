@@ -1,18 +1,10 @@
 <resources>
     <string name="app_name">Soundbox</string>
     <string name="brand_title">Soundbox</string>
-    <string name="nav_home">Home</string>
-    <string name="nav_library">Library</string>
-    <string name="nav_playlists">Playlists</string>
-    <string name="nav_qa">QA Check</string>
-    <string name="nav_favourites">Favourites</string>
-    <string name="nav_equalizer">Equalizer</string>
-    <string name="explore_library">Library</string>
     <string name="search_placeholder">Search songs, artists, albums, folders…</string>
     <string name="recently_played">Recently Played</string>
     <string name="recently_added">Recently Added</string>
     <string name="rescan_library">Rescan Local Music</string>
-    <string name="load_demo_tracks">Load Offline Demo Tracks</string>
     <string name="create_playlist">New Playlist</string>
     <string name="rename_playlist">Rename Playlist</string>
     <string name="delete_playlist">Delete Playlist</string>
@@ -56,6 +48,10 @@
     <string name="setting_ttpod_lock_screen_preview">Preview Lock Screen Player</string>
     <string name="setting_no_duplicates">Don\'t allow duplicate songs</string>
     <string name="setting_manage_tabs">Manage tabs</string>
+    <string name="setting_song_filter">Song filter</string>
+    <string name="song_filter_min_duration">Minimum song duration</string>
+    <string name="song_filter_hide_folders">Hide folders</string>
+    <string name="song_filter_reset">Reset</string>
     <string name="set_as">Set as</string>
     <string name="change_cover_image">Change cover image</string>
     <string name="reset_cover_image">Reset to original cover</string>

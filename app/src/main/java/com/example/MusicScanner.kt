@@ -1,59 +1,21 @@
 package com.example
 
-import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import androidx.annotation.DrawableRes
 import com.example.data.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.sin
 
+/**
+ * Strictly offline MediaStore scanner for local audio files stored on the device.
+ */
 class MusicScanner(private val context: Context) {
 
-    private val demoDirectory: File
-        get() = File(context.filesDir, DEMO_DIR_NAME)
-
     suspend fun scanDeviceMusic(): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val deviceTracks = queryMediaStoreAudio()
-        val existingDemoTracks = loadExistingDemoTracks()
-        (deviceTracks + existingDemoTracks).distinctBy { it.contentUri.toString() }
-    }
-
-    fun hasDemoTracksInstalled(): Boolean {
-        val dir = demoDirectory
-        return dir.exists() && (dir.listFiles()?.any { it.extension.equals("wav", ignoreCase = true) } == true)
-    }
-
-    suspend fun installOfflineDemoTracks(): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val dir = demoDirectory
-        if (!dir.exists()) {
-            dir.mkdirs()
-        }
-        DEMO_SPECS.forEach { spec ->
-            val file = File(dir, spec.fileName)
-            if (!file.exists() || file.length() < 1024L) {
-                synthesizeOfflineWav(file, spec)
-            }
-        }
-        scanDeviceMusic()
-    }
-
-    suspend fun clearOfflineDemoTracks(): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val dir = demoDirectory
-        if (dir.exists()) {
-            dir.listFiles()?.forEach { it.delete() }
-        }
-        scanDeviceMusic()
+        queryMediaStoreAudio().distinctBy { it.contentUri.toString() }
     }
 
     private fun queryMediaStoreAudio(): List<MusicTrack> {
@@ -146,10 +108,7 @@ class MusicScanner(private val context: Context) {
                         durationMs = durationMs,
                         dateAddedSec = dateAdded,
                         contentUri = contentUri,
-                        // Use per-track contentUri so AlbumArtwork resolves embedded artwork /
-                        // Android 10+ loadThumbnail per song instead of relying solely on albumart/<albumId>.
-                        artworkUri = contentUri,
-                        isDemoTrack = false
+                        artworkUri = contentUri
                     )
                 }
             }
@@ -159,34 +118,6 @@ class MusicScanner(private val context: Context) {
             // Gracefully ignore malformed MediaStore provider rows on custom OEM ROMs.
         }
         return tracks
-    }
-
-    private fun loadExistingDemoTracks(): List<MusicTrack> {
-        val dir = demoDirectory
-        if (!dir.exists()) return emptyList()
-        return DEMO_SPECS.mapIndexedNotNull { index, spec ->
-            val file = File(dir, spec.fileName)
-            if (!file.exists() || file.length() < 1024L) return@mapIndexedNotNull null
-            val uri = Uri.fromFile(file)
-            val demoArtworkUri = Uri.parse(
-                "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${spec.artworkResId}"
-            )
-            MusicTrack(
-                id = uri.toString(),
-                title = spec.title,
-                artist = spec.artist,
-                album = spec.album,
-                albumId = -(index + 1L),
-                genre = spec.genre,
-                folderName = spec.folderName,
-                folderPath = "App Storage/${spec.folderName}",
-                durationMs = spec.durationSeconds * 1000L,
-                dateAddedSec = (file.lastModified() / 1000L) - index * 60L,
-                contentUri = uri,
-                artworkUri = demoArtworkUri,
-                isDemoTrack = true
-            )
-        }
     }
 
     private fun extractFolderInfo(dataPath: String?, relativePath: String?): Pair<String, String> {
@@ -199,196 +130,5 @@ class MusicScanner(private val context: Context) {
         val name = parent?.name?.takeIf { it.isNotBlank() } ?: "Music"
         val path = parent?.absolutePath ?: "/Music"
         return name to path
-    }
-
-    private fun synthesizeOfflineWav(targetFile: File, spec: DemoTrackSpec) {
-        val sampleRate = 22050
-        val totalSamples = sampleRate * spec.durationSeconds
-        val dataByteCount = totalSamples * 2 // 16-bit mono PCM
-
-        BufferedOutputStream(FileOutputStream(targetFile)).use { out ->
-            // Standard 44-byte RIFF/WAVE PCM header
-            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-                put("RIFF".toByteArray(Charsets.US_ASCII))
-                putInt(36 + dataByteCount)
-                put("WAVE".toByteArray(Charsets.US_ASCII))
-                put("fmt ".toByteArray(Charsets.US_ASCII))
-                putInt(16) // PCM chunk size
-                putShort(1) // PCM audio format
-                putShort(1) // Mono
-                putInt(sampleRate)
-                putInt(sampleRate * 2) // Byte rate
-                putShort(2) // Block align
-                putShort(16) // Bits per sample
-                put("data".toByteArray(Charsets.US_ASCII))
-                putInt(dataByteCount)
-            }
-            out.write(header.array())
-
-            val chunkSamples = 2048
-            val chunkBytes = ByteArray(chunkSamples * 2)
-            val chordDurationSec = spec.durationSeconds.toDouble() / spec.chordsHz.size
-            val beatPeriodSec = 60.0 / spec.bpm
-
-            var sampleIdx = 0
-            while (sampleIdx < totalSamples) {
-                val count = minOf(chunkSamples, totalSamples - sampleIdx)
-                for (i in 0 until count) {
-                    val globalIdx = sampleIdx + i
-                    val t = globalIdx.toDouble() / sampleRate
-                    val chordIdx = ((t / chordDurationSec).toInt()).coerceIn(0, spec.chordsHz.lastIndex)
-                    val chord = spec.chordsHz[chordIdx]
-
-                    // Gentle beat pulse + warm harmonic pad + soft melody arpeggio
-                    val beatPhase = (t % beatPeriodSec) / beatPeriodSec
-                    val pulse = 0.68 + 0.32 * kotlin.math.exp(-beatPhase * 4.5)
-                    val arpIdx = ((t / (beatPeriodSec / 2.0)).toInt()) % chord.size
-                    val arpFreq = chord[arpIdx] * 2.0
-                    val arpEnv = kotlin.math.exp(-(((t % (beatPeriodSec / 2.0)) / (beatPeriodSec / 2.0)) * 5.0))
-
-                    var signal = 0.0
-                    for (freq in chord) {
-                        signal += sin(2.0 * PI * freq * t) * 0.16
-                        signal += sin(2.0 * PI * (freq * 0.5) * t) * 0.08
-                    }
-                    signal += sin(2.0 * PI * arpFreq * t) * 0.14 * arpEnv
-                    signal *= pulse
-
-                    // Smooth fade-in and fade-out to avoid click artifacts on track skips
-                    val fadeIn = (t / 0.4).coerceIn(0.0, 1.0)
-                    val fadeOut = ((spec.durationSeconds - t) / 0.5).coerceIn(0.0, 1.0)
-                    val sampleVal = (signal * fadeIn * fadeOut * 22000.0)
-                        .toInt()
-                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-
-                    chunkBytes[i * 2] = (sampleVal and 0xFF).toByte()
-                    chunkBytes[i * 2 + 1] = ((sampleVal shr 8) and 0xFF).toByte()
-                }
-                out.write(chunkBytes, 0, count * 2)
-                sampleIdx += count
-            }
-        }
-    }
-
-    private data class DemoTrackSpec(
-        val fileName: String,
-        val title: String,
-        val artist: String,
-        val album: String,
-        val genre: String,
-        val folderName: String,
-        @DrawableRes val artworkResId: Int,
-        val durationSeconds: Int,
-        val bpm: Double,
-        val chordsHz: List<List<Double>>
-    )
-
-    companion object {
-        private const val DEMO_DIR_NAME = "acdc_demo_audio"
-
-        private val DEMO_SPECS = listOf(
-            DemoTrackSpec(
-                fileName = "01_high_voltage_pulse.wav",
-                title = "High Voltage Pulse",
-                artist = "Neon Voltage",
-                album = "Midnight Amp Sessions",
-                genre = "Rock",
-                folderName = "Studio Sessions",
-                artworkResId = R.drawable.ic_demo_art_voltage,
-                durationSeconds = 20,
-                bpm = 116.0,
-                chordsHz = listOf(
-                    listOf(220.0, 261.63, 329.63),
-                    listOf(196.0, 246.94, 293.66),
-                    listOf(174.61, 220.0, 261.63),
-                    listOf(164.81, 207.65, 246.94)
-                )
-            ),
-            DemoTrackSpec(
-                fileName = "02_thunder_circuit.wav",
-                title = "Thunder Circuit",
-                artist = "Neon Voltage",
-                album = "Midnight Amp Sessions",
-                genre = "Rock",
-                folderName = "Studio Sessions",
-                artworkResId = R.drawable.ic_demo_art_thunder,
-                durationSeconds = 18,
-                bpm = 124.0,
-                chordsHz = listOf(
-                    listOf(164.81, 196.0, 246.94),
-                    listOf(196.0, 246.94, 293.66),
-                    listOf(220.0, 261.63, 329.63),
-                    listOf(146.83, 185.0, 220.0)
-                )
-            ),
-            DemoTrackSpec(
-                fileName = "03_obsidian_horizon.wav",
-                title = "Obsidian Horizon",
-                artist = "Carbon Echo",
-                album = "Dark Matter Acoustics",
-                genre = "Ambient",
-                folderName = "Late Night",
-                artworkResId = R.drawable.ic_demo_art_obsidian,
-                durationSeconds = 22,
-                bpm = 92.0,
-                chordsHz = listOf(
-                    listOf(146.83, 174.61, 220.0, 261.63),
-                    listOf(130.81, 164.81, 196.0, 246.94),
-                    listOf(174.61, 220.0, 261.63, 329.63),
-                    listOf(164.81, 196.0, 246.94, 293.66)
-                )
-            ),
-            DemoTrackSpec(
-                fileName = "04_limewire_groove.wav",
-                title = "Lime Frequency",
-                artist = "Pulse Drive",
-                album = "Analog Telemetry",
-                genre = "Electronic",
-                folderName = "Synth Vault",
-                artworkResId = R.drawable.ic_demo_art_lime_freq,
-                durationSeconds = 19,
-                bpm = 118.0,
-                chordsHz = listOf(
-                    listOf(261.63, 311.13, 392.0),
-                    listOf(233.08, 293.66, 349.23),
-                    listOf(207.65, 261.63, 311.13),
-                    listOf(196.0, 246.94, 293.66)
-                )
-            ),
-            DemoTrackSpec(
-                fileName = "05_backstage_drift.wav",
-                title = "Backstage Drift",
-                artist = "Carbon Echo",
-                album = "Dark Matter Acoustics",
-                genre = "Chill",
-                folderName = "Late Night",
-                artworkResId = R.drawable.ic_demo_art_backstage,
-                durationSeconds = 20,
-                bpm = 88.0,
-                chordsHz = listOf(
-                    listOf(196.0, 246.94, 293.66, 369.99),
-                    listOf(164.81, 196.0, 246.94, 293.66),
-                    listOf(220.0, 261.63, 329.63, 392.0),
-                    listOf(146.83, 185.0, 220.0, 261.63)
-                )
-            ),
-            DemoTrackSpec(
-                fileName = "06_static_overdrive.wav",
-                title = "Static Overdrive",
-                artist = "Pulse Drive",
-                album = "Analog Telemetry",
-                genre = "Electronic",
-                folderName = "Synth Vault",
-                artworkResId = R.drawable.ic_demo_art_overdrive,
-                durationSeconds = 18,
-                bpm = 128.0,
-                chordsHz = listOf(
-                    listOf(220.0, 277.18, 329.63),
-                    listOf(185.0, 220.0, 277.18),
-                    listOf(146.83, 185.0, 220.0),
-                    listOf(164.81, 207.65, 246.94)
-                )
-            )
-        )
     }
 }

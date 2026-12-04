@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,27 +21,16 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -50,21 +38,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.MusicTrack
-import com.example.ui.player.PlayerChromeState
 import com.example.ui.player.SamsungPlayerSheet
 import com.example.ui.player.toPlayerChromeState
 import com.example.ui.screens.AddToPlaylistDialog
 import com.example.ui.screens.EqualizerScreen
 import com.example.ui.screens.PlaybackSpeedDialog
-import com.example.ui.screens.QaChecklistScreen
 import com.example.ui.screens.SamsungMusicDashboard
 import com.example.ui.screens.SetAsDialog
 import com.example.ui.screens.SettingsScreen
@@ -147,7 +131,6 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
 
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val hasDemoTracks by viewModel.hasDemoTracks.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedDashboardTab.collectAsStateWithLifecycle()
     val isSearchActive by viewModel.isSearchActive.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -155,7 +138,6 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
     val isFullPlayerExpanded by viewModel.isFullPlayerExpanded.collectAsStateWithLifecycle()
     val isEqualizerOpen by viewModel.isEqualizerOpen.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
-    val isQaScreenOpen by viewModel.isQaScreenOpen.collectAsStateWithLifecycle()
     val equalizerActive by viewModel.isEqualizerActive.collectAsStateWithLifecycle()
     val sleepTimerActive by viewModel.isSleepTimerActive.collectAsStateWithLifecycle()
     val visibleTabs by viewModel.visibleDashboardTabs.collectAsStateWithLifecycle()
@@ -249,7 +231,7 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                 val bottomPadding = remember(bottomInset, hasActiveTrack) {
                     PaddingValues(bottom = bottomInset + if (hasActiveTrack) 88.dp else 0.dp)
                 }
-                val isDashboardVisible = !isFullPlayerExpanded && !isSettingsOpen && !isEqualizerOpen && !isQaScreenOpen
+                val isDashboardVisible = !isFullPlayerExpanded && !isSettingsOpen && !isEqualizerOpen
                 val onCreatePlaylistCallback = remember(viewModel) { { name: String -> viewModel.createPlaylist(name) } }
                 val onRescanCallback = remember(viewModel) { { viewModel.rescanLibrary(silent = false) } }
                 val onPlayTrackCallback = remember(viewModel) {
@@ -284,7 +266,6 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     themeMode = themeMode,
                     hasAudioPermission = hasAudioPermission,
                     isScanning = isScanning,
-                    hasDemoTracks = hasDemoTracks,
                     visibleTabs = visibleTabs,
                     bottomContentPadding = bottomPadding,
                     onSelectTab = viewModel::selectDashboardTab,
@@ -306,14 +287,8 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                     onOpenEqualizer = viewModel::openEqualizer,
                     onOpenSleepTimer = { showSleepTimerDialog = true },
                     onOpenThemePicker = { showThemeDialog = true },
-                    onOpenQaScreen = viewModel::openQaScreen,
                     onRescan = onRescanCallback,
-                    onToggleDemoTracks = {
-                        if (hasDemoTracks) viewModel.clearOfflineDemoTracks()
-                        else viewModel.installOfflineDemoTracks()
-                    },
                     onRequestAudioPermission = requestPermissions,
-                    onLoadDemoTracks = viewModel::installOfflineDemoTracks,
                     onPlayTrack = onPlayTrackCallback,
                     onPlayList = viewModel::playTrackList,
                     onToggleFavourite = viewModel::toggleFavourite,
@@ -326,7 +301,7 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
 
         // Unified Physics-Driven Samsung Music Mini + Full Player Sheet
         // Mounted above Scaffold so expanding, collapsing, or swiping tracks never interrupts Media3 playback.
-        if (hasActiveTrack && !isQaScreenOpen) {
+        if (hasActiveTrack) {
             PlayerSheetHost(
                 viewModel = viewModel,
                 isExpanded = isFullPlayerExpanded,
@@ -343,60 +318,6 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
             )
         }
 
-        // Phase 1 QA & Stability overlay (accessible via More menu or Drawer)
-        AnimatedVisibility(
-            visible = isQaScreenOpen,
-            enter = slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(180)) { it / 5 } + fadeOut(tween(150))
-        ) {
-            BackHandler(onBack = viewModel::closeQaScreen)
-            val qaChecklist by viewModel.qaChecklist.collectAsStateWithLifecycle()
-            val diagnostics by viewModel.serviceDiagnostics.collectAsStateWithLifecycle()
-            val qaPlaybackState by viewModel.playbackState.collectAsStateWithLifecycle()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = viewModel::closeQaScreen,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    Text(
-                        text = "Playback QA & Stability",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-                QaChecklistScreen(
-                    items = qaChecklist,
-                    playbackState = qaPlaybackState,
-                    diagnostics = diagnostics,
-                    bottomContentPadding = PaddingValues(bottom = 16.dp),
-                    onOpenDrawer = viewModel::closeQaScreen,
-                    onCycleStatus = viewModel::cycleQaStatus,
-                    onSetStatus = viewModel::setQaStatus,
-                    onSaveNotes = viewModel::saveQaNotes,
-                    onResetChecklist = viewModel::resetQaChecklist,
-                    onRunRapidSkipTest = viewModel::runRapidSkipStressTest
-                )
-            }
-        }
-
         // Samsung Music-style Settings overlay — opens cleanly from Dashboard or Full Player without interrupting playback
         AnimatedVisibility(
             visible = isSettingsOpen,
@@ -404,8 +325,10 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
             exit = slideOutVertically(tween(180)) { it / 4 } + fadeOut(tween(150))
         ) {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val availableFolders by viewModel.availableFolders.collectAsStateWithLifecycle()
             SettingsScreen(
                 settings = settings,
+                availableFolders = availableFolders,
                 sleepTimerStateFlow = viewModel.sleepTimerState,
                 equalizerActive = equalizerActive,
                 themeMode = themeMode,
@@ -418,6 +341,9 @@ fun AcdcMusicApp(viewModel: MusicViewModel) {
                 onTtPodLockScreenChange = viewModel::setTtPodLockScreenEnabled,
                 onPreviewLockScreenPlayer = { LockScreenPlayerActivity.launchPreview(context) },
                 onDontAllowDuplicatesChange = viewModel::setDontAllowDuplicateSongs,
+                onMinDurationFilterChange = viewModel::setMinDurationFilterSec,
+                onFolderExcludedChange = viewModel::setFolderExcluded,
+                onResetSongFilter = viewModel::resetSongFilter,
                 onTabVisibilityChange = viewModel::setTabVisible,
                 onOpenSleepTimer = { showSleepTimerDialog = true },
                 onOpenEqualizer = viewModel::openEqualizer,

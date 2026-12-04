@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -161,7 +160,6 @@ fun SamsungMusicDashboard(
     themeMode: AppThemeMode,
     hasAudioPermission: Boolean,
     isScanning: Boolean,
-    hasDemoTracks: Boolean,
     visibleTabs: List<SamsungMusicTab> = SamsungMusicTab.entries,
     bottomContentPadding: PaddingValues,
     onSelectTab: (SamsungMusicTab) -> Unit,
@@ -183,11 +181,8 @@ fun SamsungMusicDashboard(
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenThemePicker: () -> Unit,
-    onOpenQaScreen: () -> Unit,
     onRescan: () -> Unit,
-    onToggleDemoTracks: () -> Unit,
     onRequestAudioPermission: () -> Unit,
-    onLoadDemoTracks: () -> Unit,
     onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
     onPlayList: (List<MusicTrack>, Int, Boolean) -> Unit,
     onToggleFavourite: (MusicTrack) -> Unit,
@@ -467,36 +462,6 @@ fun SamsungMusicDashboard(
                                         onRescan()
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(if (hasDemoTracks) "Remove demo tracks" else "Load offline demo tracks")
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.GraphicEq,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    },
-                                    onClick = {
-                                        overflowMenuOpen = false
-                                        onToggleDemoTracks()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Playback QA & Stability") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.VerifiedUser,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    },
-                                    onClick = {
-                                        overflowMenuOpen = false
-                                        onOpenQaScreen()
-                                    }
-                                )
                             }
                         }
                     }
@@ -575,7 +540,6 @@ fun SamsungMusicDashboard(
                             allTracksEmpty = allTracks.isEmpty(),
                             bottomContentPadding = bottomContentPadding,
                             onRequestPermission = onRequestAudioPermission,
-                            onLoadDemoTracks = onLoadDemoTracks,
                             onRescan = onRescan,
                             onOpenDetail = onOpenDetail,
                             onOpenPlaylist = onOpenPlaylist
@@ -606,7 +570,6 @@ fun SamsungMusicDashboard(
                             bottomContentPadding = bottomContentPadding,
                             onSortOrderChange = onSortOrderChange,
                             onRequestPermission = onRequestAudioPermission,
-                            onLoadDemoTracks = onLoadDemoTracks,
                             onRescan = onRescan,
                             onPlayTrack = onPlayTrack,
                             onPlayList = onPlayList,
@@ -799,7 +762,6 @@ private fun FavoritesTabPage(
     allTracksEmpty: Boolean,
     bottomContentPadding: PaddingValues,
     onRequestPermission: () -> Unit,
-    onLoadDemoTracks: () -> Unit,
     onRescan: () -> Unit,
     onOpenDetail: (String, String, List<MusicTrack>) -> Unit,
     onOpenPlaylist: (Long) -> Unit
@@ -843,7 +805,6 @@ private fun FavoritesTabPage(
                         hasAudioPermission = hasAudioPermission,
                         isScanning = isScanning,
                         onRequestPermission = onRequestPermission,
-                        onLoadDemoTracks = onLoadDemoTracks,
                         onRescan = onRescan
                     )
                 }
@@ -1316,7 +1277,6 @@ private fun TracksTabPage(
     bottomContentPadding: PaddingValues,
     onSortOrderChange: (LibrarySortOrder) -> Unit,
     onRequestPermission: () -> Unit,
-    onLoadDemoTracks: () -> Unit,
     onRescan: () -> Unit,
     onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
     onPlayList: (List<MusicTrack>, Int, Boolean) -> Unit,
@@ -1340,7 +1300,6 @@ private fun TracksTabPage(
                         hasAudioPermission = hasAudioPermission,
                         isScanning = isScanning,
                         onRequestPermission = onRequestPermission,
-                        onLoadDemoTracks = onLoadDemoTracks,
                         onRescan = onRescan
                     )
                 }

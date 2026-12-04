@@ -2,7 +2,6 @@ package com.example.data
 
 import android.net.Uri
 import androidx.compose.runtime.Immutable
-import java.util.Locale
 
 @Immutable
 data class MusicTrack(
@@ -17,8 +16,7 @@ data class MusicTrack(
     val durationMs: Long,
     val dateAddedSec: Long,
     val contentUri: Uri,
-    val artworkUri: Uri?,
-    val isDemoTrack: Boolean = false
+    val artworkUri: Uri?
 )
 
 @Immutable
@@ -81,15 +79,6 @@ fun formatTrackCount(count: Int): String = formatCount(count, "track")
 
 private fun formatCount(count: Int, singular: String): String =
     if (count == 1) "1 $singular" else "$count ${singular}s"
-
-enum class LibraryTab(val label: String) {
-    SONGS("Songs"),
-    ALBUMS("Albums"),
-    ARTISTS("Artists"),
-    GENRES("Genres"),
-    FOLDERS("Folders"),
-    FAVOURITES("Favourites")
-}
 
 enum class LibrarySortOrder(val label: String) {
     TITLE_ASC("Title (A–Z)"),

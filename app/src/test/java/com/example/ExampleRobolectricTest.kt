@@ -22,9 +22,9 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun appNameMatchesAcdcMusic() {
+    fun appNameMatchesSoundbox() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("AC/DC Music", context.getString(R.string.app_name))
+        assertEquals("Soundbox", context.getString(R.string.app_name))
     }
 
     @Test

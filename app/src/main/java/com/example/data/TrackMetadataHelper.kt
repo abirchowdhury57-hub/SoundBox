@@ -130,8 +130,7 @@ object TrackMetadataHelper {
 
             val resolvedFormat = resolveAudioFormatLabel(
                 mimeType = mimeType,
-                fileNameOrPath = displayName ?: resolvedPath,
-                isDemo = track.isDemoTrack
+                fileNameOrPath = displayName ?: resolvedPath
             )
 
             TrackFileDetails(
@@ -155,8 +154,7 @@ object TrackMetadataHelper {
 
     fun resolveAudioFormatLabel(
         mimeType: String?,
-        fileNameOrPath: String?,
-        isDemo: Boolean
+        fileNameOrPath: String?
     ): String {
         val ext = fileNameOrPath
             ?.substringAfterLast('.', missingDelimiterValue = "")
@@ -171,7 +169,6 @@ object TrackMetadataHelper {
             mime.contains("ogg") || mime.contains("vorbis") || ext == "OGG" -> "OGG"
             mime.contains("opus") || ext == "OPUS" -> "OPUS"
             ext != null -> ext
-            isDemo -> "WAV (PCM)"
             else -> "Local Audio"
         }
     }

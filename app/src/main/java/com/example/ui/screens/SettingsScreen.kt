@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +59,7 @@ import com.example.R
 import com.example.data.SoundboxSettings
 import com.example.data.formatDuration
 import com.example.ui.theme.AppThemeMode
+import com.example.viewmodel.FolderFilterOption
 import com.example.viewmodel.SamsungMusicTab
 import com.example.viewmodel.SleepTimerState
 import kotlinx.coroutines.flow.StateFlow
@@ -71,6 +76,7 @@ private val SettingsCardShape = RoundedCornerShape(24.dp)
 @Composable
 fun SettingsScreen(
     settings: SoundboxSettings,
+    availableFolders: List<FolderFilterOption>,
     sleepTimerStateFlow: StateFlow<SleepTimerState>,
     equalizerActive: Boolean,
     themeMode: AppThemeMode,
@@ -83,6 +89,9 @@ fun SettingsScreen(
     onTtPodLockScreenChange: (Boolean) -> Unit,
     onPreviewLockScreenPlayer: () -> Unit,
     onDontAllowDuplicatesChange: (Boolean) -> Unit,
+    onMinDurationFilterChange: (Int) -> Unit,
+    onFolderExcludedChange: (String, Boolean) -> Unit,
+    onResetSongFilter: () -> Unit,
     onTabVisibilityChange: (SamsungMusicTab, Boolean) -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -91,9 +100,27 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
 
     var manageTabsExpanded by remember { mutableStateOf(false) }
+    var songFilterExpanded by remember { mutableStateOf(false) }
 
     val visibleTabCount = remember(settings.hiddenTabs) {
         SamsungMusicTab.entries.count { it.name !in settings.hiddenTabs }
+    }
+    val songFilterSummary = remember(settings.minDurationFilterSec, settings.excludedFolders) {
+        val parts = buildList {
+            if (settings.minDurationFilterSec > 0) {
+                val durLabel = if (settings.minDurationFilterSec >= 120 && settings.minDurationFilterSec % 60 == 0) {
+                    "Min ${settings.minDurationFilterSec / 60} min"
+                } else {
+                    "Min ${settings.minDurationFilterSec}s"
+                }
+                add(durLabel)
+            }
+            val hiddenCount = settings.excludedFolders.size
+            if (hiddenCount > 0) {
+                add("$hiddenCount folder${if (hiddenCount == 1) "" else "s"} hidden")
+            }
+        }
+        if (parts.isEmpty()) "Off • Showing all local tracks" else parts.joinToString(" • ")
     }
 
     Column(
@@ -302,16 +329,196 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 3: General & Manage tabs
+            // Section 3: Library, Song Filter & Display
             item(key = "section_general", contentType = "settings_section") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsSectionHeader("Display & Tabs")
+                    SettingsSectionHeader("Library & Display")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(SettingsCardShape)
                             .background(MaterialTheme.colorScheme.surfaceContainer)
                     ) {
+                        // Song filter expandable block (min duration & folder visibility)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { songFilterExpanded = !songFilterExpanded }
+                                .padding(horizontal = 18.dp, vertical = 16.dp)
+                                .testTag("settings_song_filter_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.setting_song_filter),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = songFilterSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (settings.hasActiveSongFilter) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            Icon(
+                                imageVector = if (songFilterExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        AnimatedVisibility(visible = songFilterExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                SettingsDivider()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.song_filter_min_duration),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (settings.hasActiveSongFilter) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                                    .clickable(onClick = onResetSongFilter)
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    .testTag("settings_song_filter_reset")
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.song_filter_reset),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    val durationOptions = remember {
+                                        listOf(0 to "Off", 30 to "30s", 60 to "60s", 120 to "2 min")
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        durationOptions.forEach { (sec, label) ->
+                                            val selected = settings.minDurationFilterSec == sec
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                                        }
+                                                    )
+                                                    .border(
+                                                        BorderStroke(
+                                                            width = if (selected) 1.dp else 0.5.dp,
+                                                            color = if (selected) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.outline
+                                                            }
+                                                        ),
+                                                        shape = RoundedCornerShape(14.dp)
+                                                    )
+                                                    .clickable { onMinDurationFilterChange(sec) }
+                                                    .testTag("song_filter_duration_$sec"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (availableFolders.isNotEmpty()) {
+                                    SettingsDivider()
+                                    Text(
+                                        text = "Included folders",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 4.dp)
+                                    )
+                                    availableFolders.forEach { folder ->
+                                        val isIncluded = folder.folderPath !in settings.excludedFolders
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onFolderExcludedChange(folder.folderPath, isIncluded) }
+                                                .padding(start = 24.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
+                                                .testTag("song_filter_folder_${folder.folderName.lowercase()}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = folder.folderName,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = if (isIncluded) {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${folder.trackCount} track${if (folder.trackCount == 1) "" else "s"} • ${folder.folderPath}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Switch(
+                                                checked = isIncluded,
+                                                onCheckedChange = { include ->
+                                                    onFolderExcludedChange(folder.folderPath, !include)
+                                                },
+                                                colors = oneUiSwitchColors()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsDivider()
+
                         // Manage tabs expandable block
                         Row(
                             modifier = Modifier

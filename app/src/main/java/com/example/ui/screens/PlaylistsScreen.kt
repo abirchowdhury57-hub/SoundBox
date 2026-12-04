@@ -669,7 +669,7 @@ private fun PlaylistDetailScreen(
             text = {
                 if (allTracks.isEmpty()) {
                     Text(
-                        text = "No local songs available yet. Scan your device or load offline demo tracks.",
+                        text = "No local songs found on this device yet. Add audio files to your device storage and rescan.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
